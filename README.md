@@ -11,7 +11,7 @@ py -m pip install -r backend\requirements.txt
 py -m uvicorn backend.main:app --reload --port 8001
 ```
 
-Backend รองรับ Supabase ผ่าน [backend/.env.example](./backend/.env.example) และจะ fallback ไปใช้ [backend/data.json](./backend/data.json) หากยังไม่ได้ตั้งค่า credentials
+Backend รองรับ Supabase ผ่าน [backend/.env.example](./backend/.env.example) และจะ fallback ไปใช้ไฟล์ JSON ใน `backend/data/` หากยังไม่ได้ตั้งค่า credentials
 
 เปิด API docs ได้ที่ `http://127.0.0.1:8001/docs`
 ## React Frontend
@@ -39,4 +39,4 @@ npm run dev
 - `POST /api/auth/driver/register` ลงทะเบียนคนขับและสร้าง/ผูกรถประจำตัวจากเลขรถที่กรอกเอง
 - `WS /ws` กระจายการอัปเดตตำแหน่งแบบ realtime
 
-ข้อมูล Demo อยู่ที่ [backend/data.json](./backend/data.json) และจะถูกอัปเดตเมื่อส่งตำแหน่ง GPS
+ข้อมูล Demo เริ่มต้นอยู่ที่ [backend/data/seed.json](./backend/data/seed.json) (commit ไว้ใน repo และไม่ถูกแก้ตอนรัน) เมื่อรัน Backend ครั้งแรกระบบจะคัดลอกเป็น `backend/data/runtime.json` ซึ่งถูกอัปเดตเมื่อส่งตำแหน่ง GPS ไฟล์นี้อยู่ใน `.gitignore` ลบทิ้งเพื่อรีเซ็ตข้อมูล Demo ได้

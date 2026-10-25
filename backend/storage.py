@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,8 +17,9 @@ except ImportError:  # Supabase remains optional until the migration is enabled.
 
 
 class Storage:
-    def __init__(self, data_file: Path) -> None:
+    def __init__(self, data_file: Path, seed_file: Path | None = None) -> None:
         self.data_file = data_file
+        self.seed_file = seed_file
         self.client: Client | None = self._create_client()
 
     @property
@@ -138,6 +140,9 @@ class Storage:
             }).execute()
 
     def _read_json(self) -> dict[str, Any]:
+        if not self.data_file.exists() and self.seed_file is not None and self.seed_file.exists():
+            self.data_file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.seed_file, self.data_file)
         if not self.data_file.exists():
             raise HTTPException(status_code=500, detail="Backend data file is missing")
         try:

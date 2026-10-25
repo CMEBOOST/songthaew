@@ -42,7 +42,7 @@ npm run build
 3. Restart FastAPI
 4. ตรวจ `GET /api/health` โดยฟิลด์ `storage` ต้องเป็น `supabase`
 
-ถ้าไม่สร้าง `backend/.env` ระบบจะใช้ `data.json` ต่อไปโดยอัตโนมัติ
+ถ้าไม่สร้าง `backend/.env` ระบบจะใช้ไฟล์ JSON ต่อไปโดยอัตโนมัติ (`backend/data/runtime.json` ที่สร้างจาก `backend/data/seed.json` ตอนรันครั้งแรก)
 
 ## Checklist ทดสอบ Passenger
 
@@ -80,13 +80,13 @@ npm run build
 
 ## แนวทางแก้ไขข้อมูล Demo
 
-อย่าแก้หรือ commit ข้อมูล GPS runtime โดยไม่ตั้งใจ เพราะ [backend/data.json](../backend/data.json) ถูกอัปเดตจากการทดสอบ Driver ได้
+ข้อมูล GPS runtime ถูกเขียนลง `backend/data/runtime.json` ซึ่งอยู่ใน `.gitignore` จึงไม่ติดไปกับ commit ส่วน [backend/data/seed.json](../backend/data/seed.json) คือข้อมูลตั้งต้นที่ commit ไว้ และระบบไม่แก้ไฟล์นี้ตอนรัน หากต้องการรีเซ็ตข้อมูล Demo ให้ลบ `backend/data/runtime.json` แล้วรัน Backend ใหม่
 
 ก่อน commit ให้ตรวจ:
 
 ```powershell
 git status --short
-git diff -- backend\data.json
+git diff -- backend\data\seed.json
 ```
 
-หากต้องการเก็บข้อมูล Demo ที่สะอาด ควรแยก seed file ออกจาก runtime data ในงานระยะถัดไป
+ถ้าต้องการเปลี่ยนข้อมูลตั้งต้นของ Demo ให้แก้ `backend/data/seed.json` (ใช้ `pin_hash` แบบ bcrypt ไม่เก็บ PIN plain text) แล้วลบ `runtime.json` เพื่อให้สร้างใหม่

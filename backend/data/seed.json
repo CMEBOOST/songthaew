@@ -23,12 +23,8 @@
       "route_id": "M",
       "direction": "outbound",
       "status": "running",
-      "location": {
-        "latitude": 15.270744166666667,
-        "longitude": 104.84649499999999,
-        "accuracy": 119.0
-      },
-      "last_updated": "2026-10-25T15:45:31.507284+00:00"
+      "location": null,
+      "last_updated": null
     },
     {
       "id": "M-02",
@@ -53,32 +49,15 @@
       "status": "running",
       "location": null,
       "last_updated": null
-    },
-    {
-      "id": "kk 022",
-      "route_id": "M",
-      "direction": "outbound",
-      "status": "running",
-      "location": {
-        "latitude": 15.27065364568965,
-        "longitude": 104.84646876495847,
-        "accuracy": 108.0
-      },
-      "last_updated": "2026-10-25T12:15:55.897406+00:00"
     }
   ],
   "drivers": [
     {
       "id": "driver-demo",
       "username": "driver",
-      "pin": "1234",
-      "vehicle_id": "M-01"
-    },
-    {
-      "id": "driver-driver001",
-      "username": "driver001",
-      "pin": "12345",
-      "vehicle_id": "kk 022"
+      "vehicle_id": "M-01",
+      "pin_hash": "$2b$12$eOeB2l/c3zsYLI3Em0YGYuRCxi6rDOJBjN3BklJpiATp3C4pu8Fea",
+      "status": "active"
     }
   ]
 }

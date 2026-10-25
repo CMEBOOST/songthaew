@@ -9,3 +9,4 @@ __pycache__/
 .env
 backend/.env
 backend/.env.supabase
+backend/data/runtime.json

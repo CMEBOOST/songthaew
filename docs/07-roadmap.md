@@ -2,8 +2,8 @@
 
 ## ข้อจำกัดปัจจุบัน
 
-- ใช้ `data.json` แทนฐานข้อมูล
-- บัญชีใน `data.json` เก่ายังเก็บ PIN เป็น plain text (เฉพาะโหมด fallback)
+- ใช้ไฟล์ JSON (`backend/data/seed.json` + `runtime.json`) แทนฐานข้อมูล
+- โค้ดยังรองรับบัญชี JSON เก่าที่เก็บ PIN เป็น plain text (เฉพาะโหมด fallback); seed ปัจจุบันใช้ `pin_hash` แล้ว
 - JWT ใช้ตรวจเฉพาะ `/location` และ `/status`; WebSocket และ GET เปิดสาธารณะโดยตั้งใจ
 - Rate limit เก็บในหน่วยความจำ ใช้ไม่ได้ถ้ารันหลาย worker และ IP ที่เห็นอาจเป็น proxy ถ้า deploy หลัง reverse proxy
 - Direction detection ยังเทียบปลายทาง/ต้นทาง ไม่ได้ map ลงทุก segment

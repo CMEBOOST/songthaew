@@ -56,7 +56,7 @@ FastAPI ให้บริการ:
 
 ## ข้อมูลปัจจุบัน
 
-ข้อมูลในโหมดปัจจุบันอยู่ใน [backend/data.json](../backend/data.json) ประกอบด้วย:
+ข้อมูลในโหมด JSON แยกเป็น 2 ไฟล์ใน `backend/data/`: [seed.json](../backend/data/seed.json) คือข้อมูลตั้งต้นที่ commit ไว้และไม่ถูกแก้ตอนรัน ส่วน `runtime.json` คือไฟล์ที่ Backend อ่านและเขียนจริง ถูกสร้างจาก seed ตอนอ่านครั้งแรกถ้ายังไม่มี และอยู่ใน `.gitignore` (ลบทิ้งเพื่อรีเซ็ตข้อมูล Demo) ข้อมูลประกอบด้วย:
 
 - `routes`: รายละเอียดสายและชื่อไฟล์ GeoJSON
 - `vehicles`: รถ ทิศทาง สถานะ พิกัด และเวลาส่งล่าสุด
@@ -67,10 +67,10 @@ FastAPI ให้บริการ:
 - ถ้ามี `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จะอ่าน routes/vehicles/drivers จาก Supabase และเขียนสถานะรถกลับ Supabase
 - การสมัครคนขับเก็บ PIN เป็น bcrypt hash ใน `drivers.pin_hash` ส่วนข้อมูล JSON เก่าที่ยังมี `pin` รองรับเพื่อการ fallback ชั่วคราว
 - เมื่อรถเริ่มวิ่ง ระบบจะสร้าง `trips` แบบ running เพียงหนึ่งรายการต่อรถและคนขับ; ทุกพิกัด GPS จะถูกบันทึกใน `vehicle_locations` และการหยุดรถจะปิด trip
-- ถ้ายังไม่มี environment จะ fallback ไป `data.json` เพื่อให้ Demo เดิมยังทำงานได้
+- ถ้ายังไม่มี environment จะ fallback ไป `runtime.json` (สร้างจาก `seed.json`) เพื่อให้ Demo เดิมยังทำงานได้
 - Service Role Key ใช้เฉพาะ Backend และห้ามนำไปไว้ใน Frontend
 
-`data.json` เหมาะกับ Demo แต่ยังไม่เหมาะกับผู้ใช้หลายคนพร้อมกันหรือประวัติข้อมูลจำนวนมาก
+`runtime.json` เหมาะกับ Demo แต่ยังไม่เหมาะกับผู้ใช้หลายคนพร้อมกันหรือประวัติข้อมูลจำนวนมาก
 
 ## หลักการไหลของข้อมูล GPS
 

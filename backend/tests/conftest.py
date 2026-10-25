@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from backend import main
 from backend.storage import Storage
 
-SEED_DATA = Path(main.__file__).resolve().parent / "data.json"
+SEED_DATA = Path(main.__file__).resolve().parent / "data" / "seed.json"
 
 
 @pytest.fixture

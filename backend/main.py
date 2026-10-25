@@ -37,8 +37,10 @@ from backend.schemas import DriverLogin, DriverRegistration, LocationUpdate, Veh
 from backend.storage import Storage  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_FILE = Path(__file__).resolve().parent / "data.json"
-storage = Storage(DATA_FILE)
+DATA_DIR = Path(__file__).resolve().parent / "data"
+SEED_FILE = DATA_DIR / "seed.json"
+RUNTIME_FILE = DATA_DIR / "runtime.json"
+storage = Storage(RUNTIME_FILE, SEED_FILE)
 
 app = FastAPI(title="Songthaew Live API", version="0.1.0")
 # Local pages on any port are always allowed for development; deployed frontends go in CORS_ORIGINS.
