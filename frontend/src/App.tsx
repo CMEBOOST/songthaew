@@ -215,7 +215,7 @@ function UserPage() {
     return { id: vehicle.id, minutes: Math.max(1, Math.round(Math.abs((selectedStop.stop.position[0] - (vehicle.location?.latitude || 0)) + (selectedStop.stop.position[1] - (vehicle.location?.longitude || 0))) * 800)) + Math.round(progress * 2) }
   }).sort((a, b) => a.minutes - b.minutes) : []
   return <div className="app-shell">
-    <header className="topbar"><div className="brand">🚐 <span>Songthaew <b>Live</b></span></div><nav><Link to="/driver">คนขับ</Link><Link to="/admin">หลังบ้าน</Link></nav><span className={`connection ${error ? 'error' : ''}`}>{error ? error : '● Realtime'}</span><button className="icon-button" onClick={requestLocation} title="ขอตำแหน่งปัจจุบันของฉัน">⌖</button><span className="profile">👤 ผู้โดยสาร</span></header>
+    <header className="topbar"><div className="brand">🚐 <span>Songthaew Ubon <b>Live</b></span></div><nav><Link to="/driver">คนขับ</Link><Link to="/admin">หลังบ้าน</Link></nav><span className={`connection ${error ? 'error' : ''}`}>{error ? error : '● Realtime'}</span><button className="icon-button" onClick={requestLocation} title="ขอตำแหน่งปัจจุบันของฉัน">⌖</button><span className="profile">👤 ผู้โดยสาร</span></header>
     <main className="user-layout">
       <aside className="sidebar"><p className="eyebrow">REAL-TIME TRANSIT</p><h1>ติดตามรถของคุณ</h1><p className="muted">ติดตามรถสองแถวทั่วเมืองอุบลราชธานีแบบเรียลไทม์</p><div className="stats-row"><div><strong>{activeVehicles.length}</strong><span>รถที่กำลังวิ่ง</span></div><div><strong>{visibleRoutes.reduce((count, route) => count + routeStops(route, geometries[route.id]?.outbound || []).length, 0)}</strong><span>ต้นทาง / ปลายทาง</span></div></div>
         <div className="location-card"><strong>⌖ ตำแหน่งของฉัน</strong><p>{locationStatus}</p><button onClick={requestLocation} disabled={locationLoading}>{locationLoading ? 'กำลังค้นหา...' : userPosition ? 'อัปเดตอีกครั้ง' : 'ใช้ตำแหน่ง'}</button></div>
@@ -345,7 +345,7 @@ function AdminPage() {
 }
 
 function SimplePage({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
-  return <div className="simple-page"><header className="topbar"><div className="brand">🚐 <span>Songthaew <b>Live</b></span></div><nav><Link to="/">ผู้โดยสาร</Link><Link to="/driver">คนขับ</Link><Link to="/admin">หลังบ้าน</Link></nav></header><main><p className="eyebrow">SONGTHAEW LIVE</p><h1>{title}</h1><p className="muted">{subtitle}</p>{children}</main></div>
+  return <div className="simple-page"><header className="topbar"><div className="brand">🚐 <span>Songthaew Ubon <b>Live</b></span></div><nav><Link to="/">ผู้โดยสาร</Link><Link to="/driver">คนขับ</Link><Link to="/admin">หลังบ้าน</Link></nav></header><main><p className="eyebrow">SONGTHAEW UBON LIVE</p><h1>{title}</h1><p className="muted">{subtitle}</p>{children}</main></div>
 }
 
 export default function App() {
