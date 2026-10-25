@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
-import { MapContainer, Marker, Polyline, TileLayer, Tooltip } from 'react-leaflet'
+import { Circle, CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import { divIcon } from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
@@ -9,6 +9,7 @@ const API = 'http://127.0.0.1:8001'
 type Point = [number, number]
 type RouteData = { id: string; name: string; label: string; color: string; outbound_file: string; inbound_file?: string | null }
 type Vehicle = { id: string; route_id: string; direction: 'outbound' | 'inbound'; status: string; location?: { latitude: number; longitude: number; accuracy?: number } | null; connection_state?: string; last_updated?: string | null }
+type Stop = { name: string; position: Point }
 
 const demoRoutes: RouteData[] = [
   { id: 'M', name: 'สาย มอ แดง', label: 'ขนส่งอุบลราชธานี - มหาวิทยาลัยอุบลราชธานี', color: '#f20d1b', outbound_file: 'ไฟล์เส้นทาง/route-mor-daeng-outbound.geojson', inbound_file: 'ไฟล์เส้นทาง/route-mor-daeng-inbound.geojson' },
@@ -32,15 +33,20 @@ function useTransitData() {
   const [error, setError] = useState('')
   useEffect(() => {
     Promise.all([getJson<RouteData[]>('/api/routes'), getJson<Vehicle[]>('/api/vehicles')])
-      .then(([nextRoutes, nextVehicles]) => { setRoutes(nextRoutes); setVehicles(nextVehicles) })
+      .then(([nextRoutes, nextVehicles]) => { setRoutes(nextRoutes); setVehicles(nextVehicles); setError('') })
       .catch((reason: Error) => setError(reason.message))
     const socket = new WebSocket(`${API.replace('http', 'ws')}/ws`)
+    socket.onopen = () => setError('')
     socket.onmessage = event => {
       const message = JSON.parse(event.data)
-      if (message.vehicle) setVehicles(current => current.map(vehicle => vehicle.id === message.vehicle.id ? message.vehicle : vehicle))
+      if (message.type === 'vehicle.location_updated' && message.vehicle) setVehicles(current => current.map(vehicle => vehicle.id === message.vehicle.id ? message.vehicle : vehicle))
     }
     socket.onerror = () => setError('Realtime เชื่อมต่อไม่ได้')
-    return () => socket.close()
+    socket.onclose = () => setError('Backend ขาดการเชื่อมต่อ')
+    const refresh = window.setInterval(() => {
+      getJson<Vehicle[]>('/api/vehicles').then(setVehicles).catch(() => undefined)
+    }, 5000)
+    return () => { socket.close(); window.clearInterval(refresh) }
   }, [])
   return { routes, vehicles, error }
 }
@@ -88,17 +94,76 @@ function vehicleIcon(color: string) {
   })
 }
 
+function endpointIcon(color: string, label: string) {
+  return divIcon({
+    className: 'endpoint-marker',
+    html: `<span style="background:${color}">${label}</span>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+  })
+}
+
 function RouteGeometry({ route, inbound = false, points }: { route: RouteData; inbound?: boolean; points: Point[] }) {
   if (points.length < 2) return null
   return <Polyline positions={points} pathOptions={{ color: route.color, weight: inbound ? 3 : 5, opacity: inbound ? .65 : .95, dashArray: inbound ? '2 9' : undefined }} />
+}
+
+function MapViewport({ points, userPosition, zoomIn, zoomOut }: { points: Point[]; userPosition: Point | null; zoomIn: number; zoomOut: number }) {
+  const map = useMap()
+  useEffect(() => {
+    if (points.length > 1 && !userPosition) map.fitBounds(points, { padding: [28, 28] })
+  }, [map, points, userPosition])
+  useEffect(() => { if (zoomIn) map.setZoom(map.getZoom() + 1) }, [map, zoomIn])
+  useEffect(() => { if (zoomOut) map.setZoom(map.getZoom() - 1) }, [map, zoomOut])
+  useEffect(() => {
+    if (userPosition) map.setView(userPosition, Math.max(map.getZoom(), 15), { animate: true })
+  }, [map, userPosition])
+  return null
+}
+
+function routeStops(route: RouteData, geometry: Point[]): Stop[] {
+  if (geometry.length < 2) return []
+  return [
+    { name: `ต้นทาง • ${route.id === 'M' ? 'ขนส่งอุบลราชธานี' : route.name}`, position: geometry[0] },
+    { name: `ปลายทาง • ${route.id === 'M' ? 'มหาวิทยาลัยอุบลราชธานี' : route.name}`, position: geometry[geometry.length - 1] },
+  ]
 }
 
 function UserPage() {
   const { routes, vehicles, error } = useTransitData()
   const [selected, setSelected] = useState<string | null>(null)
   const [simulation, setSimulation] = useState<Record<string, { progress: number; direction: Vehicle['direction'] }>>({})
+  const [simulationOn, setSimulationOn] = useState(true)
+  const [selectedStop, setSelectedStop] = useState<{ route: RouteData; stop: Stop } | null>(null)
+  const [userPosition, setUserPosition] = useState<Point | null>(null)
+  const [accuracy, setAccuracy] = useState(0)
+  const [locationStatus, setLocationStatus] = useState('กำลังขอสิทธิ์ตำแหน่ง...')
+  const [locationLoading, setLocationLoading] = useState(false)
+  const [search, setSearch] = useState('')
+  const [zoomIn, setZoomIn] = useState(0)
+  const [zoomOut, setZoomOut] = useState(0)
   const geometries = useRouteGeometries(routes)
-  const visibleRoutes = routes.filter(route => !selected || route.id === selected)
+  const visibleRoutes = routes.filter(route => !selected || route.id === selected).filter(route => !search || `${route.name} ${route.label}`.toLowerCase().includes(search.toLowerCase()))
+  const allPoints = useMemo(() => visibleRoutes.flatMap(route => {
+    const geometry = geometries[route.id]
+    return [...(geometry?.outbound || []), ...(geometry?.inbound || [])]
+  }), [geometries, visibleRoutes])
+  const requestLocation = () => {
+    if (userPosition) return setLocationStatus('กำลังแสดงตำแหน่งปัจจุบันของคุณ')
+    if (!('geolocation' in navigator)) return setLocationStatus('เบราว์เซอร์ไม่รองรับ Location')
+    setLocationLoading(true)
+    setLocationStatus('กรุณาอนุญาต Location ใน Browser...')
+    navigator.geolocation.getCurrentPosition(position => {
+      const next: Point = [position.coords.latitude, position.coords.longitude]
+      setUserPosition(next)
+      setAccuracy(position.coords.accuracy)
+      setLocationStatus(`พบตำแหน่งแล้ว (คลาดเคลื่อน ±${Math.round(position.coords.accuracy)} ม.)`)
+      setLocationLoading(false)
+    }, locationError => {
+      setLocationStatus(({ 1: 'ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง', 2: 'ไม่สามารถระบุตำแหน่งได้', 3: 'ค้นหาตำแหน่งใช้เวลานานเกินไป' } as Record<number, string>)[locationError.code] || 'เกิดข้อผิดพลาดในการค้นหา')
+      setLocationLoading(false)
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 })
+  }
   useEffect(() => {
     setSimulation(current => {
       const next = { ...current }
@@ -113,7 +178,7 @@ function UserPage() {
       setSimulation(current => {
         const next = { ...current }
         vehicles.forEach(vehicle => {
-          if (vehicle.location || vehicle.status === 'offline' || vehicle.connection_state === 'stopped') return
+          if (!simulationOn || vehicle.location || vehicle.status === 'offline' || vehicle.connection_state === 'stopped') return
           const state = next[vehicle.id]
           if (!state) return
           const progress = state.progress + .0035
@@ -125,7 +190,7 @@ function UserPage() {
       })
     }, 1500)
     return () => window.clearInterval(timer)
-  }, [vehicles])
+  }, [simulationOn, vehicles])
   const displayVehicles = vehicles.map(vehicle => {
     if (vehicle.location || vehicle.status === 'offline' || vehicle.connection_state === 'stopped') return vehicle
     const state = simulation[vehicle.id]
@@ -137,13 +202,22 @@ function UserPage() {
     return position ? { ...vehicle, direction: state.direction, connection_state: 'demo', location: { latitude: position[0], longitude: position[1] } } : vehicle
   })
   const activeVehicles = displayVehicles.filter(vehicle => vehicle.status !== 'offline' && vehicle.connection_state !== 'stopped')
+  const eta = selectedStop ? activeVehicles.map(vehicle => {
+    const state = simulation[vehicle.id]
+    const progress = state?.progress ?? .5
+    return { id: vehicle.id, minutes: Math.max(1, Math.round(Math.abs((selectedStop.stop.position[0] - (vehicle.location?.latitude || 0)) + (selectedStop.stop.position[1] - (vehicle.location?.longitude || 0))) * 800)) + Math.round(progress * 2) }
+  }).sort((a, b) => a.minutes - b.minutes) : []
   return <div className="app-shell">
-    <header className="topbar"><div className="brand">🚐 <span>Songthaew <b>Live</b></span></div><nav><Link to="/driver">คนขับ</Link><Link to="/admin">หลังบ้าน</Link></nav><span className="connection">{error ? error : '● Realtime'}</span></header>
+    <header className="topbar"><div className="brand">🚐 <span>Songthaew <b>Live</b></span></div><nav><Link to="/driver">คนขับ</Link><Link to="/admin">หลังบ้าน</Link></nav><span className={`connection ${error ? 'error' : ''}`}>{error ? error : '● Realtime'}</span><button className="icon-button" onClick={requestLocation} title="ขอตำแหน่งปัจจุบันของฉัน">⌖</button><span className="profile">👤 ผู้โดยสาร</span></header>
     <main className="user-layout">
-      <aside className="sidebar"><p className="eyebrow">REAL-TIME TRANSIT</p><h1>ติดตามรถของคุณ</h1><p className="muted">ติดตามรถสองแถวทั่วเมืองอุบลราชธานี</p><div className="stats"><strong>{activeVehicles.length}</strong><span>รถที่กำลังวิ่ง</span></div><div className="route-heading"><h2>สายรถทั้งหมด</h2><button onClick={() => setSelected(null)}>แสดงทุกสาย</button></div>
+      <aside className="sidebar"><p className="eyebrow">REAL-TIME TRANSIT</p><h1>ติดตามรถของคุณ</h1><p className="muted">ติดตามรถสองแถวทั่วเมืองอุบลราชธานีแบบเรียลไทม์</p><div className="stats-row"><div><strong>{activeVehicles.length}</strong><span>รถที่กำลังวิ่ง</span></div><div><strong>{visibleRoutes.reduce((count, route) => count + routeStops(route, geometries[route.id]?.outbound || []).length, 0)}</strong><span>ต้นทาง / ปลายทาง</span></div></div>
+        <div className="location-card"><strong>⌖ ตำแหน่งของฉัน</strong><p>{locationStatus}</p><button onClick={requestLocation} disabled={locationLoading}>{locationLoading ? 'กำลังค้นหา...' : userPosition ? 'อัปเดตอีกครั้ง' : 'ใช้ตำแหน่ง'}</button></div>
+        <div className="route-heading"><h2>สายรถทั้งหมด <small>{routes.length} สาย</small></h2><button onClick={() => setSelected(null)}>แสดงทุกสาย</button></div><input className="search-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="ค้นหาจุดจอดหรือสายรถ..." />
         {routes.map(route => <button key={route.id} className={`route-card ${selected === route.id ? 'selected' : ''}`} onClick={() => setSelected(selected === route.id ? null : route.id)}><span className="route-name"><i style={{ background: route.color }} />{route.name}</span><small>{route.label}</small><small>รถ {vehicles.filter(vehicle => vehicle.route_id === route.id).length} คัน</small></button>)}
+        {selectedStop && <section className="selected-stop"><div className="route-heading"><h2>จุดจอดที่เลือก</h2><button onClick={() => setSelectedStop(null)}>×</button></div><strong>{selectedStop.stop.name}</strong><small>{selectedStop.route.name} • {selectedStop.route.label}</small><div className="arrival-list">{eta.map(item => <div className="arrival" key={item.id}><span>🚐 รถ {item.id}</span><strong>{item.minutes} นาที</strong></div>)}</div></section>}
+        <div className="simulation-control"><span><i className={`pulse-dot ${simulationOn ? 'on' : ''}`} /> จำลองการเดินรถ</span><button className={`switch ${simulationOn ? 'active' : ''}`} onClick={() => setSimulationOn(value => !value)}><span /></button></div><p className="last-update">อัปเดตล่าสุด <strong>เมื่อสักครู่</strong></p>
       </aside>
-      <section className="map-wrap"><MapContainer center={[15.22, 104.875]} zoom={12} zoomControl><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{visibleRoutes.map(route => <span key={route.id}><RouteGeometry route={route} points={geometries[route.id]?.outbound || []} /><RouteGeometry route={route} inbound points={geometries[route.id]?.inbound || []} /></span>)}{activeVehicles.filter(vehicle => (!selected || vehicle.route_id === selected) && vehicle.location).map(vehicle => { const route = routes.find(item => item.id === vehicle.route_id); const position = [vehicle.location!.latitude, vehicle.location!.longitude] as Point; const stale = vehicle.connection_state === 'stale'; return <Marker key={vehicle.id} position={position} icon={vehicleIcon(route?.color || '#3366ed')} opacity={stale ? .55 : 1}><Tooltip direction="top" offset={[0, -16]}><strong>รถ {vehicle.id}</strong><br />{route?.name}<br />{vehicle.connection_state === 'demo' ? 'โหมดจำลองการเดินรถ' : stale ? 'สัญญาณขาดหาย • ตำแหน่งล่าสุด' : route?.label}</Tooltip></Marker> })}</MapContainer></section>
+      <section className="map-wrap"><MapContainer center={[15.22, 104.875]} zoom={12} zoomControl={false}><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{visibleRoutes.map(route => { const geometry = geometries[route.id]; const stops = routeStops(route, geometry?.outbound || []); return <span key={route.id}><RouteGeometry route={route} points={geometry?.outbound || []} /><RouteGeometry route={route} inbound points={geometry?.inbound || (geometry?.outbound || []).slice().reverse()} />{stops.map((stop, index) => <Marker key={`${route.id}-${index}`} position={stop.position} icon={endpointIcon(route.color, index === 0 ? 'ต้นทาง' : 'ปลายทาง')} eventHandlers={{ click: () => setSelectedStop({ route, stop }) }}><Tooltip direction="top">{route.name} • {stop.name}</Tooltip></Marker>)}</span> })}{activeVehicles.filter(vehicle => (!selected || vehicle.route_id === selected) && vehicle.location).map(vehicle => { const route = routes.find(item => item.id === vehicle.route_id); const position = [vehicle.location!.latitude, vehicle.location!.longitude] as Point; const stale = vehicle.connection_state === 'stale'; return <Marker key={vehicle.id} position={position} icon={vehicleIcon(route?.color || '#3366ed')} opacity={stale ? .55 : 1}><Tooltip direction="top" offset={[0, -16]}><strong>รถ {vehicle.id}</strong><br />{route?.name}<br />{vehicle.connection_state === 'demo' ? 'โหมดจำลองการเดินรถ' : stale ? 'สัญญาณขาดหาย • ตำแหน่งล่าสุด' : route?.label}</Tooltip></Marker> })}{userPosition && <><CircleMarker center={userPosition} radius={8} pathOptions={{ color: '#fff', weight: 3, fillColor: '#3366ed', fillOpacity: 1 }}><Tooltip direction="top">ตำแหน่งปัจจุบันของฉัน</Tooltip></CircleMarker><Circle center={userPosition} radius={accuracy} pathOptions={{ color: '#3366ed', weight: 1, fillColor: '#3366ed', fillOpacity: .12 }} /></>}<MapViewport points={allPoints} userPosition={userPosition} zoomIn={zoomIn} zoomOut={zoomOut} /></MapContainer><div className="map-overlay top-left"><input className="map-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="ค้นหาจุดจอดหรือสายรถ..." /></div><div className="map-overlay top-right map-legend"><span className="legend-line route-one" /> ขาไป <span className="legend-line route-two" /> ขากลับ</div><div className="map-overlay bottom-left">💡 แตะที่ป้ายจอดเพื่อดูรถที่กำลังจะมาถึง</div><div className="map-overlay bottom-right"><div className="map-controls"><button onClick={() => setZoomIn(value => value + 1)}>+</button><button onClick={() => setZoomOut(value => value + 1)}>−</button></div></div></section>
     </main>
   </div>
 }
