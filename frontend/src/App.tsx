@@ -271,6 +271,7 @@ function DriverPage() {
     setError('')
     try {
       const response = await fetch(`${API}/api/auth/driver`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, pin }) })
+      if (response.status === 429) return setError((await response.json()).detail)
       if (!response.ok) throw new Error()
       const result: { access_token: string; driver_id: string; vehicle_id: string } = await response.json()
       setAssignedVehicle(result.vehicle_id)
@@ -290,6 +291,7 @@ function DriverPage() {
     if (registerPin !== confirmPin) return setError('PIN ไม่ตรงกัน')
     try {
       const response = await fetch(`${API}/api/auth/driver/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, pin: registerPin, vehicle_id: vehicleId.trim(), route_id: routeId }) })
+      if (response.status === 429) return setError((await response.json()).detail)
       if (!response.ok) throw new Error()
       setMode('login')
       setPin(registerPin)

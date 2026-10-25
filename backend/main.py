@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from dotenv import load_dotenv
@@ -28,13 +30,57 @@ TOKEN_TTL = timedelta(hours=12)
 bearer = HTTPBearer(auto_error=False)
 
 app = FastAPI(title="Songthaew Live API", version="0.1.0")
+# Local pages on any port are always allowed for development; deployed frontends go in CORS_ORIGINS.
+cors_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+class AttemptLimiter:
+    """In-memory sliding window; counts are per process and reset on restart."""
+
+    def __init__(self, limit: int, window_seconds: int) -> None:
+        self.limit = limit
+        self.window = window_seconds
+        self.hits: dict[str, deque[float]] = {}
+
+    def _recent(self, key: str) -> deque[float]:
+        hits = self.hits.get(key)
+        if hits is None:
+            return deque()
+        cutoff = time.monotonic() - self.window
+        while hits and hits[0] <= cutoff:
+            hits.popleft()
+        if not hits:
+            del self.hits[key]
+        return hits
+
+    def retry_after(self, key: str) -> int:
+        hits = self._recent(key)
+        if len(hits) < self.limit:
+            return 0
+        return max(1, int(hits[0] + self.window - time.monotonic()) + 1)
+
+    def record(self, key: str) -> None:
+        if len(self.hits) > 5000:
+            for stale in list(self.hits):
+                self._recent(stale)
+        self.hits.setdefault(key, deque()).append(time.monotonic())
+
+    def reset(self, key: str) -> None:
+        self.hits.pop(key, None)
+
+
+# Failed logins only: a PIN has at most a million values, so cap guesses per account and per address.
+login_failures_by_user = AttemptLimiter(limit=5, window_seconds=300)
+login_failures_by_ip = AttemptLimiter(limit=20, window_seconds=300)
+registrations_by_ip = AttemptLimiter(limit=10, window_seconds=600)
 
 
 class LocationUpdate(BaseModel):
@@ -87,6 +133,19 @@ def read_data() -> dict[str, Any]:
 
 def write_data(data: dict[str, Any]) -> None:
     storage.write(data)
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def reject_if_limited(retry_after: int) -> None:
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail=f"พยายามมากเกินไป กรุณาลองใหม่ใน {retry_after} วินาที",
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 def create_access_token(driver_id: str, vehicle_id: str) -> str:
@@ -220,7 +279,10 @@ async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate, dr
 
 
 @app.post("/api/auth/driver/register")
-def register_driver(registration: DriverRegistration) -> dict[str, str]:
+def register_driver(registration: DriverRegistration, request: Request) -> dict[str, str]:
+    ip = client_ip(request)
+    reject_if_limited(registrations_by_ip.retry_after(ip))
+    registrations_by_ip.record(ip)
     data = read_data()
     if storage.driver_exists(registration.username):
         raise HTTPException(status_code=409, detail="ชื่อผู้ใช้นี้ถูกใช้แล้ว")
@@ -255,7 +317,10 @@ def register_driver(registration: DriverRegistration) -> dict[str, str]:
 
 
 @app.post("/api/auth/driver")
-def driver_login(credentials: DriverLogin) -> dict[str, str]:
+def driver_login(credentials: DriverLogin, request: Request) -> dict[str, str]:
+    ip = client_ip(request)
+    username = credentials.username.lower()
+    reject_if_limited(max(login_failures_by_ip.retry_after(ip), login_failures_by_user.retry_after(username)))
     driver = storage.find_driver(credentials.username)
     valid_pin = False
     if driver is not None:
@@ -264,7 +329,10 @@ def driver_login(credentials: DriverLogin) -> dict[str, str]:
         else:
             valid_pin = driver.get("pin") == credentials.pin
     if not valid_pin:
+        login_failures_by_ip.record(ip)
+        login_failures_by_user.record(username)
         raise HTTPException(status_code=401, detail="Invalid driver credentials")
+    login_failures_by_user.reset(username)
     return {
         "access_token": create_access_token(str(driver["id"]), driver["vehicle_id"]),
         "token_type": "bearer",

@@ -3,9 +3,9 @@
 ## ข้อจำกัดปัจจุบัน
 
 - ใช้ `data.json` แทนฐานข้อมูล
-- PIN ยังเป็น plain text
-- Token Login ยังไม่ได้ตรวจทุก endpoint อย่างสมบูรณ์
-- ยังไม่มี JWT authorization ที่บังคับใช้ทั่วระบบ
+- บัญชีใน `data.json` เก่ายังเก็บ PIN เป็น plain text (เฉพาะโหมด fallback)
+- JWT ใช้ตรวจเฉพาะ `/location` และ `/status`; WebSocket และ GET เปิดสาธารณะโดยตั้งใจ
+- Rate limit เก็บในหน่วยความจำ ใช้ไม่ได้ถ้ารันหลาย worker และ IP ที่เห็นอาจเป็น proxy ถ้า deploy หลัง reverse proxy
 - Direction detection ยังเทียบปลายทาง/ต้นทาง ไม่ได้ map ลงทุก segment
 - ETA ยังเป็นการประมาณเบื้องต้น ไม่ใช่ route distance + speed จริงเต็มรูปแบบ
 - ยังไม่มี Trip entity แยกจาก Vehicle
@@ -29,11 +29,11 @@
 
 ### ระยะที่ 2: ความปลอดภัย
 
-1. Hash PIN ด้วย bcrypt/Argon2
-2. เพิ่ม JWT expiry
-3. ตรวจสิทธิ์คนขับกับรถทุก endpoint
-4. Rate limit Login
-5. จำกัด CORS จาก `*` เป็น domain จริง
+1. Hash PIN ด้วย bcrypt/Argon2 — เสร็จสำหรับบัญชีใหม่
+2. เพิ่ม JWT expiry — เสร็จ (อายุ 12 ชั่วโมง ตั้ง `JWT_SECRET` ใน `backend/.env`)
+3. ตรวจสิทธิ์คนขับกับรถทุก endpoint — เสร็จสำหรับ `/location` และ `/status`
+4. Rate limit Login — เสร็จ (ล็อกหลังล้มเหลว 5 ครั้งต่อบัญชีหรือ 20 ครั้งต่อ IP ใน 5 นาที และจำกัดการสมัคร 10 ครั้งต่อ IP ใน 10 นาที; นับในหน่วยความจำของ process เดียว)
+5. จำกัด CORS จาก `*` เป็น domain จริง — เสร็จ (ตั้ง `CORS_ORIGINS`; localhost ทุกพอร์ตยังอนุญาตสำหรับ dev)
 6. ไม่เก็บ secret หรือ token ใน repository
 
 ### ระยะที่ 3: ฐานข้อมูล
