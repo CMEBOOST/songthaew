@@ -110,9 +110,16 @@ function RouteGeometry({ route, inbound = false, points }: { route: RouteData; i
 
 function MapViewport({ points, userPosition, zoomIn, zoomOut }: { points: Point[]; userPosition: Point | null; zoomIn: number; zoomOut: number }) {
   const map = useMap()
+  const hasFitted = useRef(false)
+  const previousPointsKey = useRef('')
+  const pointsKey = points.length ? `${points[0].join(',')}|${points[points.length - 1].join(',')}|${points.length}` : ''
   useEffect(() => {
-    if (points.length > 1 && !userPosition) map.fitBounds(points, { padding: [28, 28] })
-  }, [map, points, userPosition])
+    if (points.length > 1 && !userPosition && (!hasFitted.current || previousPointsKey.current !== pointsKey)) {
+      map.fitBounds(points, { padding: [28, 28] })
+      hasFitted.current = true
+      previousPointsKey.current = pointsKey
+    }
+  }, [map, points, pointsKey, userPosition])
   useEffect(() => { if (zoomIn) map.setZoom(map.getZoom() + 1) }, [map, zoomIn])
   useEffect(() => { if (zoomOut) map.setZoom(map.getZoom() - 1) }, [map, zoomOut])
   useEffect(() => {
@@ -143,7 +150,7 @@ function UserPage() {
   const [zoomIn, setZoomIn] = useState(0)
   const [zoomOut, setZoomOut] = useState(0)
   const geometries = useRouteGeometries(routes)
-  const visibleRoutes = routes.filter(route => !selected || route.id === selected).filter(route => !search || `${route.name} ${route.label}`.toLowerCase().includes(search.toLowerCase()))
+  const visibleRoutes = useMemo(() => routes.filter(route => !selected || route.id === selected).filter(route => !search || `${route.name} ${route.label}`.toLowerCase().includes(search.toLowerCase())), [routes, search, selected])
   const allPoints = useMemo(() => visibleRoutes.flatMap(route => {
     const geometry = geometries[route.id]
     return [...(geometry?.outbound || []), ...(geometry?.inbound || [])]
