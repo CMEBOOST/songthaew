@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,89 @@ class Storage:
             return
         for vehicle in data.get("vehicles", []):
             self.client.table("vehicles").update(self._vehicle_to_row(vehicle)).eq("id", vehicle["id"]).execute()
+
+    def find_driver(self, username: str) -> dict[str, Any] | None:
+        if self.client is None:
+            return next((item for item in self._read_json()["drivers"] if item["username"].lower() == username.lower()), None)
+        result = self.client.table("drivers").select("*").ilike("username", username).limit(1).execute()
+        return result.data[0] if result.data else None
+
+    def driver_exists(self, username: str) -> bool:
+        return self.find_driver(username) is not None
+
+    def vehicle_driver_exists(self, vehicle_id: str) -> bool:
+        if self.client is None:
+            return any(item.get("vehicle_id", "").lower() == vehicle_id.lower() for item in self._read_json()["drivers"])
+        result = self.client.table("drivers").select("id").ilike("vehicle_id", vehicle_id).limit(1).execute()
+        return bool(result.data)
+
+    def insert_driver(self, driver: dict[str, Any]) -> dict[str, Any]:
+        if self.client is None:
+            data = self._read_json()
+            data["drivers"].append(driver)
+            self._write_json(data)
+            return driver
+        result = self.client.table("drivers").insert(driver).execute()
+        return result.data[0]
+
+    def insert_vehicle(self, vehicle: dict[str, Any]) -> dict[str, Any]:
+        if self.client is None:
+            data = self._read_json()
+            data["vehicles"].append(vehicle)
+            self._write_json(data)
+            return vehicle
+        result = self.client.table("vehicles").insert(self._vehicle_to_row(vehicle) | {
+            "id": vehicle["id"],
+            "route_id": vehicle["route_id"],
+        }).execute()
+        return self._vehicle_from_row(result.data[0])
+
+    def update_vehicle(self, vehicle: dict[str, Any]) -> None:
+        if self.client is None:
+            data = self._read_json()
+            for index, current in enumerate(data["vehicles"]):
+                if current["id"] == vehicle["id"]:
+                    data["vehicles"][index] = vehicle
+                    break
+            self._write_json(data)
+            return
+        self.client.table("vehicles").update(self._vehicle_to_row(vehicle)).eq("id", vehicle["id"]).execute()
+
+    def start_trip(self, vehicle_id: str, driver_id: str) -> str | None:
+        if self.client is None:
+            return None
+        active = self.client.table("trips").select("id").eq("vehicle_id", vehicle_id).eq("driver_id", driver_id).eq("status", "running").limit(1).execute()
+        if active.data:
+            return active.data[0]["id"]
+        result = self.client.table("trips").insert({
+            "vehicle_id": vehicle_id,
+            "driver_id": driver_id,
+            "status": "running",
+        }).execute()
+        return result.data[0]["id"]
+
+    def active_trip(self, vehicle_id: str, driver_id: str) -> str | None:
+        if self.client is None:
+            return None
+        result = self.client.table("trips").select("id").eq("vehicle_id", vehicle_id).eq("driver_id", driver_id).eq("status", "running").limit(1).execute()
+        return result.data[0]["id"] if result.data else None
+
+    def stop_trips(self, vehicle_id: str, driver_id: str) -> None:
+        if self.client is not None:
+            self.client.table("trips").update({
+                "status": "stopped",
+                "stopped_at": datetime.now(timezone.utc).isoformat(),
+            }).eq("vehicle_id", vehicle_id).eq("driver_id", driver_id).eq("status", "running").execute()
+
+    def record_location(self, vehicle_id: str, location: dict[str, Any], trip_id: str | None) -> None:
+        if self.client is not None:
+            self.client.table("vehicle_locations").insert({
+                "vehicle_id": vehicle_id,
+                "trip_id": trip_id,
+                "latitude": location["latitude"],
+                "longitude": location["longitude"],
+                "accuracy": location.get("accuracy"),
+            }).execute()
 
     def _read_json(self) -> dict[str, Any]:
         if not self.data_file.exists():

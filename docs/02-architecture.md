@@ -64,7 +64,9 @@ FastAPI ให้บริการ:
 
 ระบบมี [backend/storage.py](../backend/storage.py) เป็น Storage adapter:
 
-- ถ้ามี `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จะอ่าน routes/vehicles จาก Supabase และเขียนสถานะรถกลับ Supabase
+- ถ้ามี `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จะอ่าน routes/vehicles/drivers จาก Supabase และเขียนสถานะรถกลับ Supabase
+- การสมัครคนขับเก็บ PIN เป็น bcrypt hash ใน `drivers.pin_hash` ส่วนข้อมูล JSON เก่าที่ยังมี `pin` รองรับเพื่อการ fallback ชั่วคราว
+- เมื่อรถเริ่มวิ่ง ระบบจะสร้าง `trips` แบบ running เพียงหนึ่งรายการต่อรถและคนขับ; ทุกพิกัด GPS จะถูกบันทึกใน `vehicle_locations` และการหยุดรถจะปิด trip
 - ถ้ายังไม่มี environment จะ fallback ไป `data.json` เพื่อให้ Demo เดิมยังทำงานได้
 - Service Role Key ใช้เฉพาะ Backend และห้ามนำไปไว้ใน Frontend
 

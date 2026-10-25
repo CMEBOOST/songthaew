@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+import bcrypt
 from backend.storage import Storage
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -163,6 +164,11 @@ async def update_location(vehicle_id: str, update: LocationUpdate) -> dict[str, 
     vehicle["status"] = "running"
     vehicle["last_updated"] = now()
     write_data(data)
+    driver_id = next((item["id"] for item in data.get("drivers", []) if item.get("vehicle_id") == vehicle_id), None)
+    trip_id = None
+    if driver_id:
+        trip_id = storage.start_trip(vehicle_id, driver_id)
+        storage.record_location(vehicle_id, update.model_dump(), trip_id)
     message = {"type": "vehicle.location_updated", "vehicle": public_vehicle(vehicle)}
     await manager.broadcast(message)
     return public_vehicle(vehicle)
@@ -177,6 +183,11 @@ async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate) ->
     vehicle["status"] = update.status
     vehicle["last_updated"] = now()
     write_data(data)
+    driver_id = next((item["id"] for item in data.get("drivers", []) if item.get("vehicle_id") == vehicle_id), None)
+    if update.status == "running" and driver_id:
+        storage.start_trip(vehicle_id, driver_id)
+    elif update.status == "offline" and driver_id:
+        storage.stop_trips(vehicle_id, driver_id)
     await manager.broadcast({"type": "vehicle.status_updated", "vehicle": public_vehicle(vehicle)})
     return public_vehicle(vehicle)
 
@@ -184,12 +195,12 @@ async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate) ->
 @app.post("/api/auth/driver/register")
 def register_driver(registration: DriverRegistration) -> dict[str, str]:
     data = read_data()
-    if any(item["username"].lower() == registration.username.lower() for item in data["drivers"]):
+    if storage.driver_exists(registration.username):
         raise HTTPException(status_code=409, detail="ชื่อผู้ใช้นี้ถูกใช้แล้ว")
     route = next((item for item in data["routes"] if item["id"] == registration.route_id), None)
     if route is None:
         raise HTTPException(status_code=404, detail="ไม่พบสายรถที่เลือก")
-    if any(item.get("vehicle_id", "").lower() == registration.vehicle_id.lower() for item in data["drivers"]):
+    if storage.vehicle_driver_exists(registration.vehicle_id):
         raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว")
     vehicle = next((item for item in data["vehicles"] if item["id"].lower() == registration.vehicle_id.lower()), None)
     if vehicle is None:
@@ -201,38 +212,36 @@ def register_driver(registration: DriverRegistration) -> dict[str, str]:
             "location": None,
             "last_updated": None,
         }
-        data["vehicles"].append(vehicle)
+        storage.insert_vehicle(vehicle)
     elif vehicle["route_id"] != registration.route_id:
         raise HTTPException(status_code=409, detail="รหัสรถนี้มีอยู่แล้วในสายอื่น")
     driver = {
-        "id": f"driver-{registration.username}",
         "username": registration.username,
-        "pin": registration.pin,
+        "pin_hash": bcrypt.hashpw(registration.pin.encode(), bcrypt.gensalt()).decode(),
         "vehicle_id": registration.vehicle_id,
+        "status": "active",
     }
-    data["drivers"].append(driver)
-    write_data(data)
-    return {"driver_id": driver["id"], "vehicle_id": vehicle["id"], "route_id": route["id"]}
+    if not storage.using_supabase:
+        driver["id"] = f"driver-{registration.username}"
+    created = storage.insert_driver(driver)
+    return {"driver_id": str(created["id"]), "vehicle_id": vehicle["id"], "route_id": route["id"]}
 
 
 @app.post("/api/auth/driver")
 def driver_login(credentials: DriverLogin) -> dict[str, str]:
-    data = read_data()
-    driver = next(
-        (
-            item
-            for item in data["drivers"]
-            if item["username"] == credentials.username
-            and item["pin"] == credentials.pin
-        ),
-        None,
-    )
-    if driver is None:
+    driver = storage.find_driver(credentials.username)
+    valid_pin = False
+    if driver is not None:
+        if driver.get("pin_hash"):
+            valid_pin = bcrypt.checkpw(credentials.pin.encode(), driver["pin_hash"].encode())
+        else:
+            valid_pin = driver.get("pin") == credentials.pin
+    if not valid_pin:
         raise HTTPException(status_code=401, detail="Invalid driver credentials")
     return {
         "access_token": secrets.token_urlsafe(24),
         "token_type": "bearer",
-        "driver_id": driver["id"],
+        "driver_id": str(driver["id"]),
         "vehicle_id": driver["vehicle_id"],
     }
 
