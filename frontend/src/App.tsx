@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
 import { Circle, CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import { divIcon } from 'leaflet'
@@ -39,7 +39,7 @@ function useTransitData() {
     socket.onopen = () => setError('')
     socket.onmessage = event => {
       const message = JSON.parse(event.data)
-      if (message.type === 'vehicle.location_updated' && message.vehicle) setVehicles(current => current.map(vehicle => vehicle.id === message.vehicle.id ? message.vehicle : vehicle))
+      if ((message.type === 'vehicle.location_updated' || message.type === 'vehicle.status_updated') && message.vehicle) setVehicles(current => current.map(vehicle => vehicle.id === message.vehicle.id ? { ...vehicle, ...message.vehicle, location: message.vehicle.location || vehicle.location } : vehicle))
     }
     socket.onerror = () => setError('Realtime เชื่อมต่อไม่ได้')
     socket.onclose = () => setError('Backend ขาดการเชื่อมต่อ')
@@ -236,6 +236,7 @@ function DriverPage() {
   const [assignedVehicle, setAssignedVehicle] = useState('')
   const [assignedRoute, setAssignedRoute] = useState<RouteData | null>(null)
   const [watchId, setWatchId] = useState<number | null>(null)
+  const latestPosition = useRef<{ latitude: number; longitude: number; accuracy: number } | null>(null)
   const { routes } = useTransitData()
   const isRunning = watchId !== null
 
@@ -278,6 +279,7 @@ function DriverPage() {
   const stopTrip = async () => {
     if (watchId !== null) navigator.geolocation.clearWatch(watchId)
     setWatchId(null)
+    latestPosition.current = null
     try { await sendStatus('offline'); setMessage('หยุดเดินรถแล้ว') } catch { setError('หยุดรถไม่สำเร็จ กรุณาลองใหม่') }
   }
 
@@ -286,6 +288,7 @@ function DriverPage() {
     if (!navigator.geolocation) return setError('เบราว์เซอร์ไม่รองรับ GPS')
     try {
       const id = navigator.geolocation.watchPosition(async position => {
+        latestPosition.current = { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }
         try {
           const response = await fetch(`${API}/api/vehicles/${encodeURIComponent(assignedVehicle)}/location`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }) })
           if (!response.ok) throw new Error()
@@ -297,6 +300,25 @@ function DriverPage() {
       setMessage('กำลังรอตำแหน่ง GPS ระบบจะเริ่มเดินรถเมื่อได้รับพิกัด')
     } catch { setError('เริ่มเดินรถไม่สำเร็จ') }
   }
+
+  useEffect(() => {
+    if (watchId === null || !assignedVehicle) return
+    const heartbeat = window.setInterval(async () => {
+      const position = latestPosition.current
+      if (!position) return
+      try {
+        const response = await fetch(`${API}/api/vehicles/${encodeURIComponent(assignedVehicle)}/location`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(position),
+        })
+        if (!response.ok) throw new Error()
+      } catch {
+        setError('ส่งตำแหน่ง GPS ไม่สำเร็จ')
+      }
+    }, 10000)
+    return () => window.clearInterval(heartbeat)
+  }, [assignedVehicle, watchId])
 
   useEffect(() => () => { if (watchId !== null) navigator.geolocation.clearWatch(watchId) }, [watchId])
 
