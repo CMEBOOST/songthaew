@@ -13,6 +13,18 @@ py -m uvicorn backend.main:app --reload --port 8001
 
 เปิดหน้า Driver ได้ที่ [driver.html](./driver.html) ผ่านเว็บเซิร์ฟเวอร์เดิม
 
+## React Frontend
+
+Frontend ใหม่อยู่ที่ [frontend/](./frontend/) และใช้ React, Vite, TypeScript, React Router และ React-Leaflet
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+เปิด `http://127.0.0.1:5173/` สำหรับหน้า User, `/driver` สำหรับหน้า Driver และ `/admin` สำหรับหน้า Admin
+
 ## API หลัก
 
 - `GET /api/health` ตรวจสอบสถานะระบบ
