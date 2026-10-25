@@ -1,0 +1,25 @@
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class LocationUpdate(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    accuracy: float | None = Field(default=None, ge=0)
+
+
+class DriverLogin(BaseModel):
+    username: str
+    pin: str = Field(min_length=4, max_length=6, pattern="^[0-9]+$")
+
+
+class DriverRegistration(BaseModel):
+    username: str = Field(min_length=3, max_length=30, pattern="^[A-Za-z0-9_.-]+$")
+    pin: str = Field(min_length=4, max_length=6, pattern="^[0-9]+$")
+    vehicle_id: str = Field(min_length=1, max_length=30)
+    route_id: str
+
+
+class VehicleStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(running|offline)$")

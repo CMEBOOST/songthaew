@@ -2,32 +2,43 @@ from __future__ import annotations
 
 import json
 import os
-import secrets
-import time
-from collections import deque
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
-import bcrypt
-import jwt
-from backend.storage import Storage
+
+# Must run before importing backend.auth, which reads JWT_SECRET from the environment at import time.
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+import bcrypt  # noqa: E402
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+
+from backend.auth import (  # noqa: E402
+    JWT_ALGORITHM,
+    JWT_SECRET,
+    TOKEN_TTL,
+    bearer,
+    create_access_token,
+    require_vehicle_driver,
+)
+from backend.geometry import ROUTES_DIR, detect_direction, distance_km, route_endpoints, route_geojson_path  # noqa: E402
+from backend.ratelimit import (  # noqa: E402
+    AttemptLimiter,
+    client_ip,
+    login_failures_by_ip,
+    login_failures_by_user,
+    registrations_by_ip,
+    reject_if_limited,
+)
+from backend.realtime import ConnectionManager  # noqa: E402
+from backend.schemas import DriverLogin, DriverRegistration, LocationUpdate, VehicleStatusUpdate  # noqa: E402
+from backend.storage import Storage  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_FILE = Path(__file__).resolve().parent / "data.json"
-load_dotenv(Path(__file__).resolve().parent / ".env")
 storage = Storage(DATA_FILE)
-
-# Without JWT_SECRET a random key is used, so every restart logs all drivers out.
-JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_hex(32)
-JWT_ALGORITHM = "HS256"
-TOKEN_TTL = timedelta(hours=12)
-bearer = HTTPBearer(auto_error=False)
 
 app = FastAPI(title="Songthaew Live API", version="0.1.0")
 # Local pages on any port are always allowed for development; deployed frontends go in CORS_ORIGINS.
@@ -40,84 +51,6 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
 )
-
-
-class AttemptLimiter:
-    """In-memory sliding window; counts are per process and reset on restart."""
-
-    def __init__(self, limit: int, window_seconds: int) -> None:
-        self.limit = limit
-        self.window = window_seconds
-        self.hits: dict[str, deque[float]] = {}
-
-    def _recent(self, key: str) -> deque[float]:
-        hits = self.hits.get(key)
-        if hits is None:
-            return deque()
-        cutoff = time.monotonic() - self.window
-        while hits and hits[0] <= cutoff:
-            hits.popleft()
-        if not hits:
-            del self.hits[key]
-        return hits
-
-    def retry_after(self, key: str) -> int:
-        hits = self._recent(key)
-        if len(hits) < self.limit:
-            return 0
-        return max(1, int(hits[0] + self.window - time.monotonic()) + 1)
-
-    def record(self, key: str) -> None:
-        if len(self.hits) > 5000:
-            for stale in list(self.hits):
-                self._recent(stale)
-        self.hits.setdefault(key, deque()).append(time.monotonic())
-
-    def reset(self, key: str) -> None:
-        self.hits.pop(key, None)
-
-
-# Failed logins only: a PIN has at most a million values, so cap guesses per account and per address.
-login_failures_by_user = AttemptLimiter(limit=5, window_seconds=300)
-login_failures_by_ip = AttemptLimiter(limit=20, window_seconds=300)
-registrations_by_ip = AttemptLimiter(limit=10, window_seconds=600)
-
-
-class LocationUpdate(BaseModel):
-    latitude: float = Field(ge=-90, le=90)
-    longitude: float = Field(ge=-180, le=180)
-    accuracy: float | None = Field(default=None, ge=0)
-
-
-class DriverLogin(BaseModel):
-    username: str
-    pin: str = Field(min_length=4, max_length=6, pattern="^[0-9]+$")
-
-
-class DriverRegistration(BaseModel):
-    username: str = Field(min_length=3, max_length=30, pattern="^[A-Za-z0-9_.-]+$")
-    pin: str = Field(min_length=4, max_length=6, pattern="^[0-9]+$")
-    vehicle_id: str = Field(min_length=1, max_length=30)
-    route_id: str
-
-
-class VehicleStatusUpdate(BaseModel):
-    status: str = Field(pattern="^(running|offline)$")
-
-
-class ConnectionManager:
-    def __init__(self) -> None:
-        self.connections: set[WebSocket] = set()
-
-    async def broadcast(self, message: dict[str, Any]) -> None:
-        disconnected: list[WebSocket] = []
-        for connection in self.connections:
-            try:
-                await connection.send_json(message)
-            except Exception:
-                disconnected.append(connection)
-        for connection in disconnected:
-            self.connections.discard(connection)
 
 
 manager = ConnectionManager()
@@ -135,41 +68,6 @@ def write_data(data: dict[str, Any]) -> None:
     storage.write(data)
 
 
-def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
-
-
-def reject_if_limited(retry_after: int) -> None:
-    if retry_after:
-        raise HTTPException(
-            status_code=429,
-            detail=f"พยายามมากเกินไป กรุณาลองใหม่ใน {retry_after} วินาที",
-            headers={"Retry-After": str(retry_after)},
-        )
-
-
-def create_access_token(driver_id: str, vehicle_id: str) -> str:
-    issued_at = datetime.now(timezone.utc)
-    claims = {"sub": driver_id, "vid": vehicle_id, "iat": issued_at, "exp": issued_at + TOKEN_TTL}
-    return jwt.encode(claims, JWT_SECRET, algorithm=JWT_ALGORITHM)
-
-
-def require_vehicle_driver(
-    vehicle_id: str,
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-) -> str:
-    """Return the driver id when the bearer token belongs to the driver of this vehicle."""
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Missing access token", headers={"WWW-Authenticate": "Bearer"})
-    try:
-        claims = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-    except jwt.InvalidTokenError as error:
-        raise HTTPException(status_code=401, detail="Invalid or expired access token", headers={"WWW-Authenticate": "Bearer"}) from error
-    if claims.get("vid") != vehicle_id:
-        raise HTTPException(status_code=403, detail="This token cannot control that vehicle")
-    return str(claims["sub"])
-
-
 def vehicle_connection_state(vehicle: dict[str, Any]) -> str:
     if vehicle["status"] == "offline":
         return "stopped"
@@ -182,51 +80,6 @@ def vehicle_connection_state(vehicle: dict[str, Any]) -> str:
 
 def public_vehicle(vehicle: dict[str, Any]) -> dict[str, Any]:
     return {**vehicle, "connection_state": vehicle_connection_state(vehicle)}
-
-
-def distance_km(latitude: float, longitude: float, point: list[float]) -> float:
-    latitude_scale = 110.57
-    longitude_scale = 111.32
-    dx = (longitude - point[1]) * longitude_scale
-    dy = (latitude - point[0]) * latitude_scale
-    return (dx * dx + dy * dy) ** 0.5
-
-
-ROUTES_DIR = Path(__file__).resolve().parent / "data" / "routes"
-
-
-def route_geojson_path(file_name: str) -> Path | None:
-    name = Path(file_name).name
-    if not name:
-        return None
-    path = ROUTES_DIR / name
-    return path if path.is_file() else None
-
-
-def route_endpoints(route: dict[str, Any]) -> tuple[list[float], list[float]]:
-    path = route_geojson_path(route["outbound_file"])
-    try:
-        if path is None:
-            raise OSError("route geometry file not found")
-        geojson = json.loads(path.read_text(encoding="utf-8"))
-        coordinates = geojson.get("geometry", {}).get("coordinates") or geojson["features"][0]["geometry"]["coordinates"]
-        return [coordinates[0][1], coordinates[0][0]], [coordinates[-1][1], coordinates[-1][0]]
-    except (KeyError, IndexError, OSError, json.JSONDecodeError) as error:
-        raise HTTPException(status_code=500, detail=f"Route geometry is invalid for {route['id']}") from error
-
-
-def detect_direction(vehicle: dict[str, Any], route: dict[str, Any], latitude: float, longitude: float) -> str:
-    start, end = route_endpoints(route)
-    distance_to_start = distance_km(latitude, longitude, start)
-    distance_to_end = distance_km(latitude, longitude, end)
-    current = vehicle.get("direction")
-    if not current:
-        return "outbound" if distance_to_start <= distance_to_end else "inbound"
-    if current == "outbound" and distance_to_end <= 0.3:
-        return "inbound"
-    if current == "inbound" and distance_to_start <= 0.3:
-        return "outbound"
-    return current
 
 
 @app.get("/api/health")
