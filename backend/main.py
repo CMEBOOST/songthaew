@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -42,7 +45,25 @@ SEED_FILE = DATA_DIR / "seed.json"
 RUNTIME_FILE = DATA_DIR / "runtime.json"
 storage = Storage(RUNTIME_FILE, SEED_FILE)
 
-app = FastAPI(title="Songthaew Live API", version="0.1.0")
+# A running vehicle that sends nothing for this long is taken offline. The driver page sends a
+# heartbeat every 10 s, so only a closed or suspended page goes silent this long.
+AUTO_STOP_SECONDS = int(os.getenv("AUTO_STOP_SECONDS", "180"))
+SWEEP_INTERVAL_SECONDS = 30
+logger = logging.getLogger("uvicorn.error")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    sweeper = asyncio.create_task(auto_stop_loop())
+    try:
+        yield
+    finally:
+        sweeper.cancel()
+        with suppress(asyncio.CancelledError):
+            await sweeper
+
+
+app = FastAPI(title="Songthaew Live API", version="0.1.0", lifespan=lifespan)
 # Local pages on any port are always allowed for development; deployed frontends go in CORS_ORIGINS.
 cors_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()]
 app.add_middleware(
@@ -70,18 +91,49 @@ def write_data(data: dict[str, Any]) -> None:
     storage.write(data)
 
 
+def seconds_since_update(vehicle: dict[str, Any]) -> float | None:
+    if not vehicle.get("last_updated"):
+        return None
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(vehicle["last_updated"])).total_seconds()
+
+
 def vehicle_connection_state(vehicle: dict[str, Any]) -> str:
     if vehicle["status"] == "offline":
         return "stopped"
-    if not vehicle.get("last_updated"):
+    age_seconds = seconds_since_update(vehicle)
+    if age_seconds is None:
         return "demo"
-    last_updated = datetime.fromisoformat(vehicle["last_updated"])
-    age_seconds = (datetime.now(timezone.utc) - last_updated).total_seconds()
+    if age_seconds > AUTO_STOP_SECONDS:
+        return "stopped"
     return "online" if age_seconds <= 30 else "stale"
 
 
 def public_vehicle(vehicle: dict[str, Any]) -> dict[str, Any]:
     return {**vehicle, "connection_state": vehicle_connection_state(vehicle)}
+
+
+async def sweep_expired_vehicles() -> list[str]:
+    """Take running vehicles that stopped reporting offline, close their trips and tell clients."""
+    stopped: list[str] = []
+    for vehicle in read_data()["vehicles"]:
+        age_seconds = seconds_since_update(vehicle)
+        if vehicle["status"] != "running" or age_seconds is None or age_seconds <= AUTO_STOP_SECONDS:
+            continue
+        storage.set_vehicle_status(vehicle["id"], "offline")
+        storage.stop_vehicle_trips(vehicle["id"])
+        vehicle["status"] = "offline"
+        await manager.broadcast({"type": "vehicle.status_updated", "vehicle": public_vehicle(vehicle)})
+        stopped.append(vehicle["id"])
+    return stopped
+
+
+async def auto_stop_loop() -> None:
+    while True:
+        try:
+            await sweep_expired_vehicles()
+        except Exception:
+            logger.exception("Auto-stop sweep failed")
+        await asyncio.sleep(SWEEP_INTERVAL_SECONDS)
 
 
 @app.get("/api/health")

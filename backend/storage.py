@@ -129,6 +129,25 @@ class Storage:
                 "stopped_at": datetime.now(timezone.utc).isoformat(),
             }).eq("vehicle_id", vehicle_id).eq("driver_id", driver_id).eq("status", "running").execute()
 
+    def stop_vehicle_trips(self, vehicle_id: str) -> None:
+        """Close every running trip of a vehicle whatever driver opened it (used by auto-stop)."""
+        if self.client is not None:
+            self.client.table("trips").update({
+                "status": "stopped",
+                "stopped_at": datetime.now(timezone.utc).isoformat(),
+            }).eq("vehicle_id", vehicle_id).eq("status", "running").execute()
+
+    def set_vehicle_status(self, vehicle_id: str, status: str) -> None:
+        """Change only the status so a location written meanwhile is not overwritten."""
+        if self.client is None:
+            data = self._read_json()
+            for vehicle in data["vehicles"]:
+                if vehicle["id"] == vehicle_id:
+                    vehicle["status"] = status
+            self._write_json(data)
+            return
+        self.client.table("vehicles").update({"status": status}).eq("id", vehicle_id).execute()
+
     def record_location(self, vehicle_id: str, location: dict[str, Any], trip_id: str | None) -> None:
         if self.client is not None:
             self.client.table("vehicle_locations").insert({
