@@ -1,5 +1,7 @@
 # Songthaew Ubon Live
 
+เอกสารโครงการฉบับเต็มอยู่ที่ [docs/](./docs/) โดยมีภาพรวมระบบ สถาปัตยกรรม User Flow แนวทาง UX/UI ระบบ GPS/Simulation ประวัติการพัฒนา และ Roadmap
+
 ## เริ่ม Backend Demo
 
 ต้องใช้ Python 3.10 ขึ้นไป:

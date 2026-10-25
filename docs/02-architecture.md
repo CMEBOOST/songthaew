@@ -1,0 +1,76 @@
+# 2. สถาปัตยกรรมและโครงสร้างระบบ
+
+## ภาพรวม
+
+```text
+Passenger React ─────┐
+                     ├── HTTP API ── FastAPI ── data.json
+Driver React ────────┘                    │
+                                         └── WebSocket /ws
+                                              │
+Admin React ──────────────────────────────────┘
+```
+
+## Frontend
+
+ตำแหน่ง: [frontend/](../frontend/)
+
+- `frontend/src/main.tsx` เป็น entry point
+- `frontend/src/App.tsx` รวม Router และหน้าหลัก
+- `frontend/src/App.css` เป็น style หลักของ React
+- `frontend/public/ไฟล์เส้นทาง/` เก็บ GeoJSON ที่ browser โหลด
+
+Routes:
+
+| Route | หน้าที่ |
+|---|---|
+| `/` | หน้าผู้โดยสารและแผนที่ |
+| `/driver` | Login/Register และควบคุม GPS |
+| `/admin` | Monitor รถและสถานะ |
+
+Libraries:
+
+- React
+- TypeScript
+- Vite
+- React Router
+- Leaflet
+- React-Leaflet
+
+## Backend
+
+ตำแหน่ง: [backend/main.py](../backend/main.py)
+
+FastAPI ให้บริการ:
+
+| Method | Endpoint | หน้าที่ |
+|---|---|---|
+| GET | `/api/health` | ตรวจสุขภาพระบบ |
+| GET | `/api/routes` | รายการสายรถ |
+| GET | `/api/vehicles` | รถและพิกัดล่าสุด |
+| POST | `/api/vehicles/{vehicle_id}/location` | รับ GPS |
+| POST | `/api/vehicles/{vehicle_id}/status` | เริ่ม/หยุดรถ |
+| POST | `/api/auth/driver` | Login คนขับ |
+| POST | `/api/auth/driver/register` | ลงทะเบียนคนขับ |
+| WS | `/ws` | Broadcast เหตุการณ์รถ |
+
+## ข้อมูลปัจจุบัน
+
+ข้อมูลอยู่ใน [backend/data.json](../backend/data.json) ประกอบด้วย:
+
+- `routes`: รายละเอียดสายและชื่อไฟล์ GeoJSON
+- `vehicles`: รถ ทิศทาง สถานะ พิกัด และเวลาส่งล่าสุด
+- `drivers`: บัญชีคนขับและรถประจำตัว
+
+`data.json` เหมาะกับ Demo แต่ยังไม่เหมาะกับผู้ใช้หลายคนพร้อมกันหรือประวัติข้อมูลจำนวนมาก
+
+## หลักการไหลของข้อมูล GPS
+
+1. Driver เรียก `navigator.geolocation.watchPosition`
+2. ส่ง latitude, longitude และ accuracy ไป FastAPI
+3. Backend ตรวจทิศทางจากจุดต้นทาง/ปลายทางใน GeoJSON
+4. Backend บันทึกพิกัดและเวลาล่าสุด
+5. Backend Broadcast `vehicle.location_updated`
+6. Passenger/Admin รับ WebSocket และอัปเดตหน้าจอ
+7. Driver ส่ง heartbeat พิกัดล่าสุดซ้ำทุก 10 วินาทีระหว่างเปิดงาน
+

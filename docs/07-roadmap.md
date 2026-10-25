@@ -1,0 +1,77 @@
+# 7. ข้อจำกัดและ Roadmap
+
+## ข้อจำกัดปัจจุบัน
+
+- ใช้ `data.json` แทนฐานข้อมูล
+- PIN ยังเป็น plain text
+- Token Login ยังไม่ได้ตรวจทุก endpoint อย่างสมบูรณ์
+- ยังไม่มี JWT authorization ที่บังคับใช้ทั่วระบบ
+- Direction detection ยังเทียบปลายทาง/ต้นทาง ไม่ได้ map ลงทุก segment
+- ETA ยังเป็นการประมาณเบื้องต้น ไม่ใช่ route distance + speed จริงเต็มรูปแบบ
+- ยังไม่มี Trip entity แยกจาก Vehicle
+- ยังไม่มี Auto-stop หลังขาด heartbeat ระยะยาว
+- ยังไม่มี offline queue เมื่อ Internet หลุด
+- Admin ยังเป็น Monitor ไม่ใช่ CRUD เต็มรูปแบบ
+- ยังไม่มี PWA/Background Location ที่ผ่านการทดสอบบนอุปกรณ์จริง
+- ยังไม่มีการตรวจ GPS spoofing หรือรถออกนอกเส้นทางจริงจัง
+
+## Roadmap ที่แนะนำ
+
+### ระยะที่ 1: ความถูกต้องและความเสถียร
+
+1. เพิ่ม Auto-stop:
+   - `stale` เมื่อเกินประมาณ 30–60 วินาที
+   - หยุดอัตโนมัติเมื่อเกินเวลาที่กำหนด
+2. ตรวจ accuracy และกรองพิกัดผิดปกติ
+3. เพิ่มการ reconnect WebSocket
+4. เพิ่มสถานะ “ส่ง GPS ล่าสุดเมื่อ...”
+5. ทดสอบ Driver บน Android/iOS จริง
+
+### ระยะที่ 2: ความปลอดภัย
+
+1. Hash PIN ด้วย bcrypt/Argon2
+2. เพิ่ม JWT expiry
+3. ตรวจสิทธิ์คนขับกับรถทุก endpoint
+4. Rate limit Login
+5. จำกัด CORS จาก `*` เป็น domain จริง
+6. ไม่เก็บ secret หรือ token ใน repository
+
+### ระยะที่ 3: ฐานข้อมูล
+
+ย้ายไป Supabase/PostgreSQL โดยแยก:
+
+- `drivers`
+- `vehicles`
+- `routes`
+- `trips`
+- `vehicle_locations`
+
+ควรให้ FastAPI เป็นศูนย์กลางการตรวจสิทธิ์และประมวลผล GPS
+
+### ระยะที่ 4: ฟังก์ชันขนส่งจริง
+
+1. แยก Trip จาก Vehicle
+2. ETA จากระยะทางตาม GeoJSON และความเร็วเฉลี่ย
+3. ตรวจรถออกนอกเส้นทาง
+4. ประวัติการเดินรถ
+5. แจ้งเตือนรถใกล้ถึง/หยุดบริการ
+
+### ระยะที่ 5: Admin และการใช้งานจริง
+
+1. Admin CRUD สาย รถ และคนขับ
+2. อนุมัติ/ระงับบัญชีคนขับ
+3. รายงานและ export
+4. PWA สำหรับ Driver
+5. Monitoring, logging และ backup
+
+## Definition of Done สำหรับ Production
+
+- ไม่มี plain-text PIN
+- มีฐานข้อมูลและ migration
+- มี auth/authorization ครบ
+- มี auto-stop และ heartbeat ที่ทดสอบแล้ว
+- มี test สำหรับ API และ state transition
+- ทดสอบมือถือจริง
+- มี error monitoring และ backup
+- มีเอกสาร deployment และ rollback
+
