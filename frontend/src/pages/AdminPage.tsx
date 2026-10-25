@@ -1,0 +1,7 @@
+import { useTransitData } from '../hooks/useTransitData'
+import { SimplePage } from '../components/SimplePage'
+
+export default function AdminPage() {
+  const { routes, vehicles, error } = useTransitData()
+  return <SimplePage title="หลังบ้านระบบขนส่ง" subtitle="ตรวจสอบสายรถและสถานะรถจาก Backend"><section className="admin-stats stats-row"><div><strong>{routes.length}</strong><span>สายรถ</span></div><div><strong>{vehicles.length}</strong><span>รถทั้งหมด</span></div><div><strong>{vehicles.filter(vehicle => vehicle.status === 'running').length}</strong><span>กำลังวิ่ง</span></div></section><section className="admin-panel panel"><div className="panel-heading"><div><p className="eyebrow">LIVE MONITOR</p><h2>สถานะรถ</h2></div><span className={`status-badge ${error ? 'status-error' : 'status-running'}`}>{error ? 'ขัดข้อง' : 'เชื่อมต่อแล้ว'}</span></div>{error && <p className="error">{error}</p>}<div className="vehicle-list">{vehicles.map(vehicle => { const state = vehicle.connection_state || 'demo'; const label = state === 'online' ? 'ออนไลน์' : state === 'stale' ? 'สัญญาณล่าสุด' : state === 'stopped' ? 'หยุดเดินรถ' : vehicle.status === 'offline' ? 'ออฟไลน์' : 'จำลอง'; return <div className="vehicle-row" key={vehicle.id}><div><b>{vehicle.id}</b><small>{routes.find(route => route.id === vehicle.route_id)?.name || 'ไม่ทราบสาย'}</small></div><span className={`status-badge status-${state}`}>{label}</span><span className="direction-label">{vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'}</span></div> })}</div></section></SimplePage>
+}
