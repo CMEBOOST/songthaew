@@ -47,15 +47,17 @@ function useTransitData() {
 }
 
 function RouteGeometry({ route, inbound = false }: { route: RouteData; inbound?: boolean }) {
-  const [points, setPoints] = useState<Point[]>(fallbackPoints)
+  const [points, setPoints] = useState<Point[]>([])
   const file = inbound ? route.inbound_file : route.outbound_file
   useEffect(() => {
+    setPoints([])
     if (!file) return
     fetch(`/${file}`).then(response => response.json()).then(data => {
       const coordinates = data.geometry?.coordinates || data.features?.[0]?.geometry?.coordinates
       if (coordinates) setPoints(coordinates.map(([lon, lat]: [number, number]) => [lat, lon]))
     }).catch(() => undefined)
   }, [file])
+  if (points.length < 2) return null
   return <Polyline positions={points} pathOptions={{ color: route.color, weight: inbound ? 3 : 5, opacity: inbound ? .65 : .95, dashArray: inbound ? '2 9' : undefined }} />
 }
 
