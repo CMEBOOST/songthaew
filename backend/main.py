@@ -1,22 +1,31 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 import bcrypt
+import jwt
 from backend.storage import Storage
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_FILE = Path(__file__).resolve().parent / "data.json"
 load_dotenv(Path(__file__).resolve().parent / ".env")
 storage = Storage(DATA_FILE)
+
+# Without JWT_SECRET a random key is used, so every restart logs all drivers out.
+JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_hex(32)
+JWT_ALGORITHM = "HS256"
+TOKEN_TTL = timedelta(hours=12)
+bearer = HTTPBearer(auto_error=False)
 
 app = FastAPI(title="Songthaew Live API", version="0.1.0")
 app.add_middleware(
@@ -78,6 +87,28 @@ def read_data() -> dict[str, Any]:
 
 def write_data(data: dict[str, Any]) -> None:
     storage.write(data)
+
+
+def create_access_token(driver_id: str, vehicle_id: str) -> str:
+    issued_at = datetime.now(timezone.utc)
+    claims = {"sub": driver_id, "vid": vehicle_id, "iat": issued_at, "exp": issued_at + TOKEN_TTL}
+    return jwt.encode(claims, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def require_vehicle_driver(
+    vehicle_id: str,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+) -> str:
+    """Return the driver id when the bearer token belongs to the driver of this vehicle."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Missing access token", headers={"WWW-Authenticate": "Bearer"})
+    try:
+        claims = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.InvalidTokenError as error:
+        raise HTTPException(status_code=401, detail="Invalid or expired access token", headers={"WWW-Authenticate": "Bearer"}) from error
+    if claims.get("vid") != vehicle_id:
+        raise HTTPException(status_code=403, detail="This token cannot control that vehicle")
+    return str(claims["sub"])
 
 
 def vehicle_connection_state(vehicle: dict[str, Any]) -> str:
@@ -151,7 +182,7 @@ def list_vehicles() -> list[dict[str, Any]]:
 
 
 @app.post("/api/vehicles/{vehicle_id}/location")
-async def update_location(vehicle_id: str, update: LocationUpdate) -> dict[str, Any]:
+async def update_location(vehicle_id: str, update: LocationUpdate, driver_id: str = Depends(require_vehicle_driver)) -> dict[str, Any]:
     data = read_data()
     vehicle = next((item for item in data["vehicles"] if item["id"] == vehicle_id), None)
     if vehicle is None:
@@ -164,18 +195,15 @@ async def update_location(vehicle_id: str, update: LocationUpdate) -> dict[str, 
     vehicle["status"] = "running"
     vehicle["last_updated"] = now()
     write_data(data)
-    driver_id = next((item["id"] for item in data.get("drivers", []) if item.get("vehicle_id") == vehicle_id), None)
-    trip_id = None
-    if driver_id:
-        trip_id = storage.start_trip(vehicle_id, driver_id)
-        storage.record_location(vehicle_id, update.model_dump(), trip_id)
+    trip_id = storage.start_trip(vehicle_id, driver_id)
+    storage.record_location(vehicle_id, update.model_dump(), trip_id)
     message = {"type": "vehicle.location_updated", "vehicle": public_vehicle(vehicle)}
     await manager.broadcast(message)
     return public_vehicle(vehicle)
 
 
 @app.post("/api/vehicles/{vehicle_id}/status")
-async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate) -> dict[str, Any]:
+async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate, driver_id: str = Depends(require_vehicle_driver)) -> dict[str, Any]:
     data = read_data()
     vehicle = next((item for item in data["vehicles"] if item["id"] == vehicle_id), None)
     if vehicle is None:
@@ -183,10 +211,9 @@ async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate) ->
     vehicle["status"] = update.status
     vehicle["last_updated"] = now()
     write_data(data)
-    driver_id = next((item["id"] for item in data.get("drivers", []) if item.get("vehicle_id") == vehicle_id), None)
-    if update.status == "running" and driver_id:
+    if update.status == "running":
         storage.start_trip(vehicle_id, driver_id)
-    elif update.status == "offline" and driver_id:
+    else:
         storage.stop_trips(vehicle_id, driver_id)
     await manager.broadcast({"type": "vehicle.status_updated", "vehicle": public_vehicle(vehicle)})
     return public_vehicle(vehicle)
@@ -239,7 +266,7 @@ def driver_login(credentials: DriverLogin) -> dict[str, str]:
     if not valid_pin:
         raise HTTPException(status_code=401, detail="Invalid driver credentials")
     return {
-        "access_token": secrets.token_urlsafe(24),
+        "access_token": create_access_token(str(driver["id"]), driver["vehicle_id"]),
         "token_type": "bearer",
         "driver_id": str(driver["id"]),
         "vehicle_id": driver["vehicle_id"],

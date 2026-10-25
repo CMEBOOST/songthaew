@@ -20,7 +20,11 @@ function setConnection(message, online = false) {
 async function request(path, options = {}) {
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+    headers: {
+      "Content-Type": "application/json",
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...(options.headers || {})
+    }
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
