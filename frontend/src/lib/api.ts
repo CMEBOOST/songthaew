@@ -7,5 +7,6 @@ export async function getJson<T>(path: string): Promise<T> {
 }
 
 export function wsUrl(): string {
+  if (API === '') return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
   return `${API.replace('http', 'ws')}/ws`
 }
