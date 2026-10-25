@@ -82,9 +82,92 @@ function UserPage() {
 }
 
 function DriverPage() {
-  const [message, setMessage] = useState('ยังไม่ได้เข้าสู่ระบบ')
+  const [mode, setMode] = useState<'login' | 'register'>('login')
   const [loggedIn, setLoggedIn] = useState(false)
-  return <SimplePage title="ศูนย์ควบคุมคนขับ" subtitle="หน้า Driver ย้ายมาอยู่บน React แล้ว"><section className="panel">{!loggedIn ? <><h2>เข้าสู่ระบบคนขับ</h2><input placeholder="Username" /><input placeholder="PIN 4-6 หลัก" type="password" /><button onClick={() => { setLoggedIn(true); setMessage('เข้าสู่ระบบแล้ว') }}>เข้าสู่ระบบ</button><p className="muted">Demo: driver / 1234</p></> : <><h2>รถประจำตัว</h2><p className="assigned">M-01 • สาย มอ แดง</p><p>{message}</p><button onClick={() => setMessage('กำลังส่ง GPS')}>เริ่มวิ่งวันนี้</button><button className="danger" onClick={() => setMessage('หยุดเดินรถแล้ว')}>หยุดเดินรถ</button></>}</section></SimplePage>
+  const [message, setMessage] = useState('ยังไม่ได้เข้าสู่ระบบ')
+  const [error, setError] = useState('')
+  const [username, setUsername] = useState('driver')
+  const [pin, setPin] = useState('1234')
+  const [registerPin, setRegisterPin] = useState('')
+  const [confirmPin, setConfirmPin] = useState('')
+  const [vehicleId, setVehicleId] = useState('')
+  const [routeId, setRouteId] = useState('M')
+  const [assignedVehicle, setAssignedVehicle] = useState('')
+  const [assignedRoute, setAssignedRoute] = useState<RouteData | null>(null)
+  const [watchId, setWatchId] = useState<number | null>(null)
+  const { routes } = useTransitData()
+  const isRunning = watchId !== null
+
+  const submitLogin = async () => {
+    setError('')
+    try {
+      const response = await fetch(`${API}/api/auth/driver`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, pin }) })
+      if (!response.ok) throw new Error()
+      const result: { access_token: string; driver_id: string; vehicle_id: string } = await response.json()
+      setAssignedVehicle(result.vehicle_id)
+      const vehicles = await getJson<Vehicle[]>('/api/vehicles')
+      const vehicle = vehicles.find(item => item.id === result.vehicle_id)
+      setAssignedRoute(routes.find(route => route.id === vehicle?.route_id) || null)
+      setLoggedIn(true)
+      setMessage(`เข้าสู่ระบบสำเร็จ • ${result.driver_id}`)
+    } catch {
+      setError('Login ไม่สำเร็จ กรุณาตรวจสอบ Username และ PIN')
+    }
+  }
+
+  const submitRegister = async () => {
+    setError('')
+    if (registerPin !== confirmPin) return setError('PIN ไม่ตรงกัน')
+    try {
+      const response = await fetch(`${API}/api/auth/driver/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, pin: registerPin, vehicle_id: vehicleId.trim(), route_id: routeId }) })
+      if (!response.ok) throw new Error()
+      setMode('login')
+      setPin(registerPin)
+      setMessage('ลงทะเบียนสำเร็จ กรุณาเข้าสู่ระบบ')
+    } catch {
+      setError('ลงทะเบียนไม่สำเร็จ กรุณาตรวจสอบข้อมูลหรือรหัสรถซ้ำ')
+    }
+  }
+
+  const sendStatus = async (status: 'running' | 'offline') => {
+    const response = await fetch(`${API}/api/vehicles/${encodeURIComponent(assignedVehicle)}/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
+    if (!response.ok) throw new Error()
+  }
+
+  const stopTrip = async () => {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId)
+    setWatchId(null)
+    try { await sendStatus('offline'); setMessage('หยุดเดินรถแล้ว') } catch { setError('หยุดรถไม่สำเร็จ กรุณาลองใหม่') }
+  }
+
+  const startTrip = async () => {
+    setError('')
+    if (!navigator.geolocation) return setError('เบราว์เซอร์ไม่รองรับ GPS')
+    try {
+      await sendStatus('running')
+      const id = navigator.geolocation.watchPosition(async position => {
+        try {
+          const response = await fetch(`${API}/api/vehicles/${encodeURIComponent(assignedVehicle)}/location`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }) })
+          if (!response.ok) throw new Error()
+          const vehicle: Vehicle = await response.json()
+          setMessage(`${vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'} • GPS ±${Math.round(position.coords.accuracy)} ม.`)
+        } catch { setError('ส่งตำแหน่ง GPS ไม่สำเร็จ') }
+      }, gpsError => setError(gpsError.code === 1 ? 'กรุณาอนุญาต Location' : 'ไม่สามารถอ่านตำแหน่ง GPS ได้'), { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 })
+      setWatchId(id)
+      setMessage('กำลังรอตำแหน่ง GPS ระบบจะตรวจทิศทางให้เอง')
+    } catch { setError('เริ่มเดินรถไม่สำเร็จ') }
+  }
+
+  useEffect(() => () => { if (watchId !== null) navigator.geolocation.clearWatch(watchId) }, [watchId])
+
+  return <SimplePage title="ศูนย์ควบคุมคนขับ" subtitle="ส่งตำแหน่งรถให้ผู้โดยสารแบบเรียลไทม์"><section className="panel">
+    {!loggedIn ? <><div className="tabs"><button className={mode === 'login' ? 'tab active' : 'tab'} onClick={() => setMode('login')}>เข้าสู่ระบบ</button><button className={mode === 'register' ? 'tab active' : 'tab'} onClick={() => setMode('register')}>ลงทะเบียนครั้งแรก</button></div>
+      <h2>{mode === 'login' ? 'เข้าสู่ระบบคนขับ' : 'ลงทะเบียนคนขับ'}</h2>
+      <input placeholder="Username" value={username} onChange={event => setUsername(event.target.value)} />
+      {mode === 'login' ? <input placeholder="PIN 4-6 หลัก" type="password" value={pin} onChange={event => setPin(event.target.value)} /> : <><input placeholder="ตั้ง PIN 4-6 หลัก" type="password" value={registerPin} onChange={event => setRegisterPin(event.target.value)} /><input placeholder="ยืนยัน PIN อีกครั้ง" type="password" value={confirmPin} onChange={event => setConfirmPin(event.target.value)} /><input placeholder="เลขรถ/ทะเบียนรถที่ขับประจำ" value={vehicleId} onChange={event => setVehicleId(event.target.value)} /><select value={routeId} onChange={event => setRouteId(event.target.value)}>{routes.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}</select></>}
+      <button onClick={mode === 'login' ? submitLogin : submitRegister}>{mode === 'login' ? 'เข้าสู่ระบบ' : 'ลงทะเบียน'}</button><p className={error ? 'error' : 'muted'}>{error || message}</p>
+    </> : <><h2>รถประจำตัว</h2><p className="assigned">{assignedVehicle}</p><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p><div className="gps-status"><b>{isRunning ? 'กำลังส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>{isRunning ? <button className="danger" onClick={stopTrip}>หยุดเดินรถ</button> : <button onClick={startTrip}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary" onClick={() => { void stopTrip(); setLoggedIn(false); setAssignedVehicle('') }}>ออกจากระบบ</button><p className="error">{error}</p></>}
+  </section></SimplePage>
 }
 
 function AdminPage() {
