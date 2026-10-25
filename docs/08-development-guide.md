@@ -33,7 +33,7 @@ npm run dev
 จาก root project:
 
 ```powershell
-py -m pip install -r backendequirements-dev.txt
+py -m pip install -r backend\requirements-dev.txt
 py -m pytest -q
 ```
 

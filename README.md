@@ -54,7 +54,7 @@ URL ของ API อ่านจาก `VITE_API_URL` ตาม [frontend/.env.
 ## ทดสอบ
 
 ```powershell
-py -m pip install -r backendequirements-dev.txt
+py -m pip install -r backend\requirements-dev.txt
 py -m pytest -q
 ```
 
