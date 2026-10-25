@@ -35,6 +35,15 @@ Set-Location frontend
 npm run build
 ```
 
+## เปิดใช้ Supabase
+
+1. คัดลอก [backend/.env.example](../backend/.env.example) เป็น `backend/.env`
+2. ใส่ `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จาก Supabase Project Settings > API
+3. Restart FastAPI
+4. ตรวจ `GET /api/health` โดยฟิลด์ `storage` ต้องเป็น `supabase`
+
+ถ้าไม่สร้าง `backend/.env` ระบบจะใช้ `data.json` ต่อไปโดยอัตโนมัติ
+
 ## Checklist ทดสอบ Passenger
 
 - [ ] แผนที่โหลด OpenStreetMap
@@ -81,4 +90,3 @@ git diff -- backend\data.json
 ```
 
 หากต้องการเก็บข้อมูล Demo ที่สะอาด ควรแยก seed file ออกจาก runtime data ในงานระยะถัดไป
-

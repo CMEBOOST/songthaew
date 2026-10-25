@@ -4,8 +4,8 @@
 
 ```text
 Passenger React ─────┐
-                     ├── HTTP API ── FastAPI ── data.json
-Driver React ────────┘                    │
+                     ├── HTTP API ── FastAPI ── Storage adapter ── Supabase
+Driver React ────────┘                    │                       └─ JSON fallback
                                          └── WebSocket /ws
                                               │
 Admin React ──────────────────────────────────┘
@@ -56,11 +56,17 @@ FastAPI ให้บริการ:
 
 ## ข้อมูลปัจจุบัน
 
-ข้อมูลอยู่ใน [backend/data.json](../backend/data.json) ประกอบด้วย:
+ข้อมูลในโหมดปัจจุบันอยู่ใน [backend/data.json](../backend/data.json) ประกอบด้วย:
 
 - `routes`: รายละเอียดสายและชื่อไฟล์ GeoJSON
 - `vehicles`: รถ ทิศทาง สถานะ พิกัด และเวลาส่งล่าสุด
 - `drivers`: บัญชีคนขับและรถประจำตัว
+
+ระบบมี [backend/storage.py](../backend/storage.py) เป็น Storage adapter:
+
+- ถ้ามี `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จะอ่าน routes/vehicles จาก Supabase และเขียนสถานะรถกลับ Supabase
+- ถ้ายังไม่มี environment จะ fallback ไป `data.json` เพื่อให้ Demo เดิมยังทำงานได้
+- Service Role Key ใช้เฉพาะ Backend และห้ามนำไปไว้ใน Frontend
 
 `data.json` เหมาะกับ Demo แต่ยังไม่เหมาะกับผู้ใช้หลายคนพร้อมกันหรือประวัติข้อมูลจำนวนมาก
 
@@ -73,4 +79,3 @@ FastAPI ให้บริการ:
 5. Backend Broadcast `vehicle.location_updated`
 6. Passenger/Admin รับ WebSocket และอัปเดตหน้าจอ
 7. Driver ส่ง heartbeat พิกัดล่าสุดซ้ำทุก 10 วินาทีระหว่างเปิดงาน
-

@@ -11,6 +11,8 @@ py -m pip install -r backend\requirements.txt
 py -m uvicorn backend.main:app --reload --port 8001
 ```
 
+Backend รองรับ Supabase ผ่าน [backend/.env.example](./backend/.env.example) และจะ fallback ไปใช้ [backend/data.json](./backend/data.json) หากยังไม่ได้ตั้งค่า credentials
+
 เปิด API docs ได้ที่ `http://127.0.0.1:8001/docs` และเปิด [admin.html](./admin.html) ผ่านเว็บเซิร์ฟเวอร์เดิม
 
 เปิดหน้า Driver ได้ที่ [driver.html](./driver.html) ผ่านเว็บเซิร์ฟเวอร์เดิม

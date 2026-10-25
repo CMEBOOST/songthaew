@@ -8,10 +8,14 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+from backend.storage import Storage
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_FILE = Path(__file__).resolve().parent / "data.json"
+load_dotenv(Path(__file__).resolve().parent / ".env")
+storage = Storage(DATA_FILE)
 
 app = FastAPI(title="Songthaew Live API", version="0.1.0")
 app.add_middleware(
@@ -68,16 +72,11 @@ def now() -> str:
 
 
 def read_data() -> dict[str, Any]:
-    if not DATA_FILE.exists():
-        raise HTTPException(status_code=500, detail="Backend data file is missing")
-    try:
-        return json.loads(DATA_FILE.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        raise HTTPException(status_code=500, detail="Backend data file is invalid") from error
+    return storage.read()
 
 
 def write_data(data: dict[str, Any]) -> None:
-    DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    storage.write(data)
 
 
 def vehicle_connection_state(vehicle: dict[str, Any]) -> str:
@@ -128,7 +127,12 @@ def detect_direction(vehicle: dict[str, Any], route: dict[str, Any], latitude: f
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "songthaew-live-api", "time": now()}
+    return {
+        "status": "ok",
+        "service": "songthaew-live-api",
+        "storage": "supabase" if storage.using_supabase else "json",
+        "time": now(),
+    }
 
 
 @app.get("/api/routes")
