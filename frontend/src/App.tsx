@@ -285,7 +285,6 @@ function DriverPage() {
     setError('')
     if (!navigator.geolocation) return setError('เบราว์เซอร์ไม่รองรับ GPS')
     try {
-      await sendStatus('running')
       const id = navigator.geolocation.watchPosition(async position => {
         try {
           const response = await fetch(`${API}/api/vehicles/${encodeURIComponent(assignedVehicle)}/location`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }) })
@@ -295,7 +294,7 @@ function DriverPage() {
         } catch { setError('ส่งตำแหน่ง GPS ไม่สำเร็จ') }
       }, gpsError => setError(gpsError.code === 1 ? 'กรุณาอนุญาต Location' : 'ไม่สามารถอ่านตำแหน่ง GPS ได้'), { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 })
       setWatchId(id)
-      setMessage('กำลังรอตำแหน่ง GPS ระบบจะตรวจทิศทางให้เอง')
+      setMessage('กำลังรอตำแหน่ง GPS ระบบจะเริ่มเดินรถเมื่อได้รับพิกัด')
     } catch { setError('เริ่มเดินรถไม่สำเร็จ') }
   }
 
@@ -307,7 +306,7 @@ function DriverPage() {
       <input placeholder="Username" value={username} onChange={event => setUsername(event.target.value)} />
       {mode === 'login' ? <input placeholder="PIN 4-6 หลัก" type="password" value={pin} onChange={event => setPin(event.target.value)} /> : <><input placeholder="ตั้ง PIN 4-6 หลัก" type="password" value={registerPin} onChange={event => setRegisterPin(event.target.value)} /><input placeholder="ยืนยัน PIN อีกครั้ง" type="password" value={confirmPin} onChange={event => setConfirmPin(event.target.value)} /><input placeholder="เลขรถ/ทะเบียนรถที่ขับประจำ" value={vehicleId} onChange={event => setVehicleId(event.target.value)} /><select value={routeId} onChange={event => setRouteId(event.target.value)}>{routes.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}</select></>}
       <button className="primary-action" onClick={mode === 'login' ? submitLogin : submitRegister}>{mode === 'login' ? 'เข้าสู่ระบบ' : 'ลงทะเบียน'}</button><p className={error ? 'error' : 'muted'}>{error || message}</p>
-    </> : <><div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังวิ่ง' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p><div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>{isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={startTrip}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { void stopTrip(); setLoggedIn(false); setAssignedVehicle('') }}>ออกจากระบบ</button><p className="error">{error}</p></>}
+    </> : <><div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังเชื่อมต่อ GPS' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p><div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>{isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={startTrip}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { void stopTrip(); setLoggedIn(false); setAssignedVehicle('') }}>ออกจากระบบ</button><p className="error">{error}</p></>}
   </section></SimplePage>
 }
 
