@@ -52,4 +52,5 @@
 | `eb4b37d` | เพิ่ม GPS heartbeat |
 | `ba8d191` | รักษาการซูมระหว่างอัปเดต |
 | `da97a29` | เปลี่ยนชื่อ Songthaew Ubon Live |
+| `restructure/folder-layout` | จัดโครงสร้างใหม่: GeoJSON แหล่งเดียวใน `backend/data/routes`, ลบหน้า Vanilla เดิม, แยก backend/frontend เป็นโมดูล, เพิ่ม pytest, แยก seed/runtime data |
 

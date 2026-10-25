@@ -16,8 +16,14 @@ Admin React ──────────────────────�
 ตำแหน่ง: [frontend/](../frontend/)
 
 - `frontend/src/main.tsx` เป็น entry point
-- `frontend/src/App.tsx` รวม Router และหน้าหลัก
+- `frontend/src/App.tsx` เป็น Router เท่านั้น
+- `frontend/src/pages/` หน้า `UserPage.tsx`, `DriverPage.tsx`, `AdminPage.tsx`
+- `frontend/src/components/` `map.tsx` (องค์ประกอบแผนที่) และ `SimplePage.tsx`
+- `frontend/src/hooks/` `useTransitData.ts` (โหลดข้อมูลรถ/สาย + WebSocket) และ `useRouteGeometries.ts` (โหลด GeoJSON จาก API)
+- `frontend/src/lib/` `api.ts`, `geo.ts`, `demoData.ts`, `mapIcons.ts`
+- `frontend/src/types.ts` ชนิดข้อมูลร่วม
 - `frontend/src/App.css` เป็น style หลักของ React
+- URL ของ API อ่านจาก `VITE_API_URL` (ดู `frontend/.env.example`, ค่าเริ่มต้น `http://127.0.0.1:8001`)
 - GeoJSON เส้นทางอยู่ที่ `backend/data/routes/` และ browser โหลดผ่าน `GET /api/routes/{route_id}/geometry/{direction}`
 
 Routes:
@@ -39,7 +45,21 @@ Libraries:
 
 ## Backend
 
-ตำแหน่ง: [backend/main.py](../backend/main.py)
+ตำแหน่ง: [backend/](../backend/) (entry point `uvicorn backend.main:app`)
+
+โมดูล:
+
+| ไฟล์ | หน้าที่ |
+|---|---|
+| `main.py` | สร้างแอป FastAPI, CORS และ endpoint ทั้งหมด |
+| `schemas.py` | Pydantic models ของ request/response |
+| `auth.py` | สร้างและตรวจ JWT (อายุ 12 ชั่วโมง) |
+| `ratelimit.py` | จำกัดจำนวนครั้ง Login/ลงทะเบียน |
+| `geometry.py` | หาไฟล์ GeoJSON ของเส้นทางและตรวจทิศทางขาไป/ขากลับ |
+| `realtime.py` | จัดการ WebSocket และ broadcast |
+| `storage.py` | Supabase หรือ JSON (`data/runtime.json` สร้างจาก `data/seed.json`) |
+| `data/routes/` | GeoJSON เส้นทาง (แหล่งเดียว) |
+| `tests/` | ชุดทดสอบ pytest |
 
 FastAPI ให้บริการ:
 

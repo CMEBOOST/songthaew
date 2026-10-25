@@ -28,7 +28,7 @@
 
 ในระยะแรกระบบมีหน้าแผนที่สำหรับผู้โดยสาร และมีรถจำลองเพื่อทดสอบการแสดงผล โดยรถจำลองจะเคลื่อนที่ไปตามจุดต่าง ๆ ในเส้นทาง
 
-นอกจากหน้าผู้โดยสารแล้ว ยังมีหน้า Admin แบบเดิม เช่น [admin.js](./admin.js) สำหรับดูจำนวนสาย จำนวนรถ ตำแหน่งล่าสุด และรับข้อมูลอัปเดตผ่าน WebSocket
+นอกจากหน้าผู้โดยสารแล้ว ยังมีหน้า Admin แบบเดิม เช่น `admin.js` สำหรับดูจำนวนสาย จำนวนรถ ตำแหน่งล่าสุด และรับข้อมูลอัปเดตผ่าน WebSocket
 
 ## 3. ปรับเส้นทางให้ตรงกับแผนที่จริง
 
@@ -43,7 +43,7 @@
 5. ไม่วาดเส้นขากลับปลอมเมื่อยังไม่มี GeoJSON ขากลับ
 6. ไม่ใช้พิกัดสำรองเป็นเส้นทางจริง เพราะจะทำให้รถหรือเส้นทางไปอยู่ผิดถนน
 
-หลักการนี้ถูกบันทึกไว้ใน [docs/04-map-gps-and-simulation.md](./docs/04-map-gps-and-simulation.md)
+หลักการนี้ถูกบันทึกไว้ใน [docs/04-map-gps-and-simulation.md](./04-map-gps-and-simulation.md)
 
 ## 4. เพิ่มรถจำลองและการแสดงสถานะ
 
@@ -165,11 +165,11 @@ WebSocket ใช้กระจายข้อมูลเมื่อรถม�
 - ป้องกันข้อความยาวล้นกรอบ
 - รักษาการซูมและตำแหน่งมุมมองของผู้ใช้
 
-แนวทางสี ระยะห่าง ตัวอักษร และ component ถูกสรุปไว้ใน [docs/05-design-system.md](./docs/05-design-system.md)
+แนวทางสี ระยะห่าง ตัวอักษร และ component ถูกสรุปไว้ใน [docs/05-design-system.md](./05-design-system.md)
 
 ## 10. เอกสารโครงการ
 
-มีการจัดทำเอกสารใน [docs/](./docs/) เพื่อให้โปรเจกต์สามารถพัฒนาต่อได้เป็นระบบ ได้แก่:
+มีการจัดทำเอกสารใน [docs/](./) เพื่อให้โปรเจกต์สามารถพัฒนาต่อได้เป็นระบบ ได้แก่:
 
 - ภาพรวมโครงการ
 - สถาปัตยกรรมระบบ
@@ -194,10 +194,10 @@ WebSocket ใช้กระจายข้อมูลเมื่อรถม�
 - `trips`
 - `vehicle_locations`
 
-Backend ถูกออกแบบผ่าน [backend/storage.py](./backend/storage.py) ให้มีสองโหมด:
+Backend ถูกออกแบบผ่าน [backend/storage.py](../backend/storage.py) ให้มีสองโหมด:
 
 1. ถ้ามี `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จะใช้ Supabase
-2. ถ้าไม่มี credentials จะ fallback ไปใช้ [backend/data.json](./backend/data.json)
+2. ถ้าไม่มี credentials จะ fallback ไปใช้ JSON ใน `backend/data/` (`seed.json` คัดลอกเป็น `runtime.json` ตอนรัน)
 
 แนวทางนี้ช่วยให้ยังรัน Demo ได้ง่าย และไม่ทำให้ระบบเดิมหยุดทำงานระหว่างย้ายฐานข้อมูล
 
@@ -348,3 +348,11 @@ GET http://127.0.0.1:8001/api/vehicles
 ```
 
 เอกสารนี้เขียนขึ้นเพื่อเป็นบันทึกการพัฒนาต่อเนื่องของโปรเจกต์ ณ วันที่ **25 ตุลาคม 2026** และควรอัปเดตเมื่อมีการเปลี่ยนแปลงสำคัญของสถาปัตยกรรมหรือ workflow
+
+## 18. การจัดโครงสร้างโฟลเดอร์ใหม่
+
+- GeoJSON เส้นทางมีแหล่งเดียวที่ `backend/data/routes/` และให้บริการผ่าน `GET /api/routes/{id}/geometry/{direction}`
+- ลบหน้าเว็บ Vanilla เดิมที่ root (`app.js`, `*.html` ฯลฯ) และโฟลเดอร์ `ไฟล์เส้นทาง/` ออก
+- แยก `backend/main.py` เป็นโมดูล `schemas`, `auth`, `ratelimit`, `geometry`, `realtime` พร้อมชุดทดสอบ pytest ใน `backend/tests/`
+- แยก `frontend/src/App.tsx` เป็น `pages/`, `hooks/`, `components/`, `lib/` และอ่าน URL ของ API จาก `VITE_API_URL`
+- แยกข้อมูล seed (`backend/data/seed.json`, commit ไว้) ออกจากข้อมูล runtime (`backend/data/runtime.json`, อยู่ใน `.gitignore`)

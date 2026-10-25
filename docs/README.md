@@ -12,6 +12,7 @@
 - [ประวัติการพัฒนาและบทเรียน](./06-development-history.md)
 - [ข้อจำกัดและ Roadmap](./07-roadmap.md)
 - [คู่มือพัฒนาและทดสอบ](./08-development-guide.md)
+- [Development Log](./09-devlog.md)
 
 ## สถานะเอกสาร
 

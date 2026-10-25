@@ -38,7 +38,8 @@ def test_legacy_thai_path_value_still_resolves(client):
 
 
 def test_path_traversal_value_is_404(client):
-    # backend/data.json exists outside ROUTES_DIR; ../../.env may or may not exist.
+    # These names point outside ROUTES_DIR; the test relies on the guard returning
+    # 404 for any name that does not resolve inside ROUTES_DIR.
     for value in ("../../data.json", "../data.json", "../../.env"):
         _set_outbound_file(value)
         response = client.get("/api/routes/M/geometry/outbound")

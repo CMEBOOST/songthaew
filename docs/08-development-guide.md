@@ -28,6 +28,15 @@ npm run dev
 - Driver: `http://127.0.0.1:5173/driver`
 - Admin: `http://127.0.0.1:5173/admin`
 
+## ทดสอบอัตโนมัติ
+
+จาก root project:
+
+```powershell
+py -m pip install -r backendequirements-dev.txt
+py -m pytest -q
+```
+
 ## Build
 
 ```powershell
