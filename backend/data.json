@@ -22,13 +22,13 @@
       "id": "M-01",
       "route_id": "M",
       "direction": "outbound",
-      "status": "offline",
+      "status": "running",
       "location": {
-        "latitude": 15.270696450948394,
-        "longitude": 104.84648001100346,
-        "accuracy": 108.0
+        "latitude": 15.270744166666667,
+        "longitude": 104.84649499999999,
+        "accuracy": 119.0
       },
-      "last_updated": "2026-10-25T12:12:31.671741+00:00"
+      "last_updated": "2026-10-25T15:45:31.507284+00:00"
     },
     {
       "id": "M-02",

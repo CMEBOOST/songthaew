@@ -302,7 +302,16 @@ function DriverPage() {
           const vehicle: Vehicle = await response.json()
           setMessage(`${vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'} • GPS ±${Math.round(position.coords.accuracy)} ม.`)
         } catch { setError('ส่งตำแหน่ง GPS ไม่สำเร็จ') }
-      }, gpsError => setError(gpsError.code === 1 ? 'กรุณาอนุญาต Location' : 'ไม่สามารถอ่านตำแหน่ง GPS ได้'), { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 })
+      }, gpsError => {
+        if (gpsError.code !== 1) return setError('ไม่สามารถอ่านตำแหน่ง GPS ได้')
+        navigator.geolocation.clearWatch(id)
+        setWatchId(null)
+        const hadFix = latestPosition.current !== null
+        latestPosition.current = null
+        setError('กรุณาอนุญาต Location แล้วกดเริ่มใหม่')
+        setMessage('ยังไม่ได้เริ่มงาน')
+        if (hadFix) sendStatus('offline').catch(() => undefined)
+      }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 })
       setWatchId(id)
       setMessage('กำลังรอตำแหน่ง GPS ระบบจะเริ่มเดินรถเมื่อได้รับพิกัด')
     } catch { setError('เริ่มเดินรถไม่สำเร็จ') }
