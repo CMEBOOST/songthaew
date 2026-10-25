@@ -12,7 +12,9 @@ def test_outbound_geometry_is_geojson(client):
 
 
 def test_route_without_inbound_is_404(client):
-    assert client.get("/api/routes/7/geometry/inbound").status_code == 404
+    response = client.get("/api/routes/7/geometry/inbound")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Route has no inbound geometry"
 
 
 def test_unknown_route_and_bad_direction(client):
@@ -36,5 +38,9 @@ def test_legacy_thai_path_value_still_resolves(client):
 
 
 def test_path_traversal_value_is_404(client):
-    _set_outbound_file("../../.env")
-    assert client.get("/api/routes/M/geometry/outbound").status_code == 404
+    # backend/data.json exists outside ROUTES_DIR; ../../.env may or may not exist.
+    for value in ("../../data.json", "../data.json", "../../.env"):
+        _set_outbound_file(value)
+        response = client.get("/api/routes/M/geometry/outbound")
+        assert response.status_code == 404, value
+        assert response.json()["detail"] == "Route has no outbound geometry", value
