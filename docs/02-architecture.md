@@ -18,7 +18,7 @@ Admin React ──────────────────────�
 - `frontend/src/main.tsx` เป็น entry point
 - `frontend/src/App.tsx` รวม Router และหน้าหลัก
 - `frontend/src/App.css` เป็น style หลักของ React
-- `frontend/public/ไฟล์เส้นทาง/` เก็บ GeoJSON ที่ browser โหลด
+- GeoJSON เส้นทางอยู่ที่ `backend/data/routes/` และ browser โหลดผ่าน `GET /api/routes/{route_id}/geometry/{direction}`
 
 Routes:
 

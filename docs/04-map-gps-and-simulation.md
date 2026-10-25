@@ -8,7 +8,7 @@
 - GeoJSON เก็บพิกัดแบบ `[longitude, latitude]`
 - ก่อนใช้กับ Leaflet ต้องแปลงเป็น `[latitude, longitude]`
 
-ไฟล์เส้นทางหลักอยู่ใน [ไฟล์เส้นทาง/](../ไฟล์เส้นทาง/) และถูกคัดลอกไป [frontend/public/ไฟล์เส้นทาง/](../frontend/public/ไฟล์เส้นทาง/)
+ไฟล์เส้นทาง GeoJSON มีแหล่งเดียวคือ [backend/data/routes/](../backend/data/routes/) และ frontend โหลดผ่าน API `GET /api/routes/{route_id}/geometry/{direction}` (`direction` เป็น `outbound` หรือ `inbound`; สายที่ไม่มีขากลับจะได้ 404)
 
 ## สายรถ
 

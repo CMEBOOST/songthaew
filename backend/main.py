@@ -7,7 +7,7 @@ import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -192,9 +192,22 @@ def distance_km(latitude: float, longitude: float, point: list[float]) -> float:
     return (dx * dx + dy * dy) ** 0.5
 
 
+ROUTES_DIR = Path(__file__).resolve().parent / "data" / "routes"
+
+
+def route_geojson_path(file_name: str) -> Path | None:
+    name = Path(file_name).name
+    if not name:
+        return None
+    path = ROUTES_DIR / name
+    return path if path.is_file() else None
+
+
 def route_endpoints(route: dict[str, Any]) -> tuple[list[float], list[float]]:
-    path = ROOT / route["outbound_file"]
+    path = route_geojson_path(route["outbound_file"])
     try:
+        if path is None:
+            raise OSError("route geometry file not found")
         geojson = json.loads(path.read_text(encoding="utf-8"))
         coordinates = geojson.get("geometry", {}).get("coordinates") or geojson["features"][0]["geometry"]["coordinates"]
         return [coordinates[0][1], coordinates[0][0]], [coordinates[-1][1], coordinates[-1][0]]
@@ -229,6 +242,21 @@ def health() -> dict[str, str]:
 @app.get("/api/routes")
 def list_routes() -> list[dict[str, Any]]:
     return read_data()["routes"]
+
+
+@app.get("/api/routes/{route_id}/geometry/{direction}")
+def route_geometry(route_id: str, direction: Literal["outbound", "inbound"]) -> dict[str, Any]:
+    route = next((item for item in read_data()["routes"] if item["id"] == route_id), None)
+    if route is None:
+        raise HTTPException(status_code=404, detail="Route not found")
+    file_name = route.get(f"{direction}_file")
+    path = route_geojson_path(file_name) if file_name else None
+    if path is None:
+        raise HTTPException(status_code=404, detail=f"Route has no {direction} geometry")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail=f"Route geometry is invalid for {route_id}") from error
 
 
 @app.get("/api/vehicles")
