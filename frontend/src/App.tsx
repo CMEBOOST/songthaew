@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
-import { CircleMarker, MapContainer, Polyline, TileLayer, useMap } from 'react-leaflet'
+import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
@@ -19,8 +19,6 @@ const demoVehicles: Vehicle[] = [
   { id: '7-01', route_id: '7', direction: 'outbound', status: 'running', connection_state: 'demo' },
   { id: '7-02', route_id: '7', direction: 'inbound', status: 'running', connection_state: 'demo' },
 ]
-const fallbackPoints: Point[] = [[15.228, 104.858], [15.2, 104.85], [15.17, 104.858], [15.115, 104.876]]
-
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(`${API}${path}`)
   if (!response.ok) throw new Error(`Backend HTTP ${response.status}`)
@@ -46,39 +44,96 @@ function useTransitData() {
   return { routes, vehicles, error }
 }
 
-function RouteGeometry({ route, inbound = false }: { route: RouteData; inbound?: boolean }) {
-  const [points, setPoints] = useState<Point[]>([])
-  const file = inbound ? route.inbound_file : route.outbound_file
+function useRouteGeometries(routes: RouteData[]) {
+  const [geometries, setGeometries] = useState<Record<string, { outbound: Point[]; inbound: Point[] }>>({})
   useEffect(() => {
-    setPoints([])
-    if (!file) return
-    fetch(`/${file}`).then(response => response.json()).then(data => {
-      const coordinates = data.geometry?.coordinates || data.features?.[0]?.geometry?.coordinates
-      if (coordinates) setPoints(coordinates.map(([lon, lat]: [number, number]) => [lat, lon]))
+    let cancelled = false
+    Promise.all(routes.map(async route => {
+      const load = async (file?: string | null) => {
+        if (!file) return []
+        const response = await fetch(`/${file}`)
+        if (!response.ok) return []
+        const data = await response.json()
+        const coordinates = data.geometry?.coordinates || data.features?.[0]?.geometry?.coordinates || []
+        return coordinates.map(([lon, lat]: [number, number]) => [lat, lon] as Point)
+      }
+      const outbound = await load(route.outbound_file)
+      const inbound = await load(route.inbound_file)
+      return [route.id, { outbound, inbound }] as const
+    })).then(entries => {
+      if (!cancelled) setGeometries(Object.fromEntries(entries))
     }).catch(() => undefined)
-  }, [file])
-  if (points.length < 2) return null
-  return <Polyline positions={points} pathOptions={{ color: route.color, weight: inbound ? 3 : 5, opacity: inbound ? .65 : .95, dashArray: inbound ? '2 9' : undefined }} />
+    return () => { cancelled = true }
+  }, [routes])
+  return geometries
 }
 
-function FitMap({ points }: { points: Point[] }) {
-  const map = useMap()
-  useEffect(() => { if (points.length) map.fitBounds(points, { padding: [30, 30] }) }, [map, points])
-  return null
+function interpolate(points: Point[], progress: number): Point | null {
+  if (points.length < 2) return null
+  const scaled = Math.min(0.999999, Math.max(0, progress)) * (points.length - 1)
+  const index = Math.floor(scaled)
+  const ratio = scaled - index
+  const start = points[index]
+  const end = points[index + 1]
+  return [start[0] + (end[0] - start[0]) * ratio, start[1] + (end[1] - start[1]) * ratio]
+}
+
+function RouteGeometry({ route, inbound = false, points }: { route: RouteData; inbound?: boolean; points: Point[] }) {
+  if (points.length < 2) return null
+  return <Polyline positions={points} pathOptions={{ color: route.color, weight: inbound ? 3 : 5, opacity: inbound ? .65 : .95, dashArray: inbound ? '2 9' : undefined }} />
 }
 
 function UserPage() {
   const { routes, vehicles, error } = useTransitData()
   const [selected, setSelected] = useState<string | null>(null)
+  const [simulation, setSimulation] = useState<Record<string, { progress: number; direction: Vehicle['direction'] }>>({})
+  const geometries = useRouteGeometries(routes)
   const visibleRoutes = routes.filter(route => !selected || route.id === selected)
-  const activeVehicles = vehicles.filter(vehicle => vehicle.status !== 'offline' && vehicle.connection_state !== 'stopped')
+  useEffect(() => {
+    setSimulation(current => {
+      const next = { ...current }
+      vehicles.forEach((vehicle, index) => {
+        if (!next[vehicle.id]) next[vehicle.id] = { progress: vehicle.id.endsWith('02') ? .58 : .12 + index * .03, direction: vehicle.direction }
+      })
+      return next
+    })
+  }, [vehicles])
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setSimulation(current => {
+        const next = { ...current }
+        vehicles.forEach(vehicle => {
+          if (vehicle.location || vehicle.status === 'offline' || vehicle.connection_state === 'stopped') return
+          const state = next[vehicle.id]
+          if (!state) return
+          const progress = state.progress + .0035
+          if (progress >= 1) {
+            next[vehicle.id] = { progress: 0, direction: state.direction === 'outbound' ? 'inbound' : 'outbound' }
+          } else next[vehicle.id] = { ...state, progress }
+        })
+        return next
+      })
+    }, 1500)
+    return () => window.clearInterval(timer)
+  }, [vehicles])
+  const displayVehicles = vehicles.map(vehicle => {
+    if (vehicle.location || vehicle.status === 'offline' || vehicle.connection_state === 'stopped') return vehicle
+    const state = simulation[vehicle.id]
+    const routeGeometry = geometries[vehicle.route_id]
+    const points = state?.direction === 'inbound'
+      ? routeGeometry?.inbound.length ? routeGeometry.inbound : [...(routeGeometry?.outbound || [])].reverse()
+      : routeGeometry?.outbound || []
+    const position = state ? interpolate(points, state.progress) : null
+    return position ? { ...vehicle, direction: state.direction, connection_state: 'demo', location: { latitude: position[0], longitude: position[1] } } : vehicle
+  })
+  const activeVehicles = displayVehicles.filter(vehicle => vehicle.status !== 'offline' && vehicle.connection_state !== 'stopped')
   return <div className="app-shell">
     <header className="topbar"><div className="brand">🚐 <span>Songthaew <b>Live</b></span></div><nav><Link to="/driver">คนขับ</Link><Link to="/admin">หลังบ้าน</Link></nav><span className="connection">{error ? error : '● Realtime'}</span></header>
     <main className="user-layout">
       <aside className="sidebar"><p className="eyebrow">REAL-TIME TRANSIT</p><h1>ติดตามรถของคุณ</h1><p className="muted">ติดตามรถสองแถวทั่วเมืองอุบลราชธานี</p><div className="stats"><strong>{activeVehicles.length}</strong><span>รถที่กำลังวิ่ง</span></div><div className="route-heading"><h2>สายรถทั้งหมด</h2><button onClick={() => setSelected(null)}>แสดงทุกสาย</button></div>
         {routes.map(route => <button key={route.id} className={`route-card ${selected === route.id ? 'selected' : ''}`} onClick={() => setSelected(selected === route.id ? null : route.id)}><span className="route-name"><i style={{ background: route.color }} />{route.name}</span><small>{route.label}</small><small>รถ {vehicles.filter(vehicle => vehicle.route_id === route.id).length} คัน</small></button>)}
       </aside>
-      <section className="map-wrap"><MapContainer center={[15.22, 104.875]} zoom={12} zoomControl><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{visibleRoutes.map(route => <span key={route.id}><RouteGeometry route={route} /><RouteGeometry route={route} inbound /></span>)}{activeVehicles.filter(vehicle => (!selected || vehicle.route_id === selected) && vehicle.location).map(vehicle => { const position = [vehicle.location!.latitude, vehicle.location!.longitude] as Point; return <CircleMarker key={vehicle.id} center={position} radius={9} pathOptions={{ color: '#fff', weight: 3, fillColor: '#3366ed', fillOpacity: vehicle.connection_state === 'stale' ? .55 : 1 }} /> })}<FitMap points={fallbackPoints} /></MapContainer></section>
+      <section className="map-wrap"><MapContainer center={[15.22, 104.875]} zoom={12} zoomControl><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{visibleRoutes.map(route => <span key={route.id}><RouteGeometry route={route} points={geometries[route.id]?.outbound || []} /><RouteGeometry route={route} inbound points={geometries[route.id]?.inbound || []} /></span>)}{activeVehicles.filter(vehicle => (!selected || vehicle.route_id === selected) && vehicle.location).map(vehicle => { const position = [vehicle.location!.latitude, vehicle.location!.longitude] as Point; return <CircleMarker key={vehicle.id} center={position} radius={9} pathOptions={{ color: '#fff', weight: 3, fillColor: vehicle.connection_state === 'demo' ? '#f59e0b' : '#3366ed', fillOpacity: vehicle.connection_state === 'stale' ? .55 : 1 }}><Tooltip direction="top">รถ {vehicle.id} • {vehicle.connection_state === 'demo' ? 'กำลังจำลองการเดินรถ' : vehicle.connection_state === 'stale' ? 'สัญญาณล่าสุด' : 'GPS จริง'}</Tooltip></CircleMarker> })}</MapContainer></section>
     </main>
   </div>
 }
