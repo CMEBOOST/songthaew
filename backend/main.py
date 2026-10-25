@@ -1,0 +1,245 @@
+from __future__ import annotations
+
+import json
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_FILE = Path(__file__).resolve().parent / "data.json"
+
+app = FastAPI(title="Songthaew Live API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class LocationUpdate(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    accuracy: float | None = Field(default=None, ge=0)
+
+
+class DriverLogin(BaseModel):
+    username: str
+    pin: str = Field(min_length=4, max_length=6, pattern="^[0-9]+$")
+
+
+class DriverRegistration(BaseModel):
+    username: str = Field(min_length=3, max_length=30, pattern="^[A-Za-z0-9_.-]+$")
+    pin: str = Field(min_length=4, max_length=6, pattern="^[0-9]+$")
+    vehicle_id: str = Field(min_length=1, max_length=30)
+    route_id: str
+
+
+class VehicleStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(running|offline)$")
+
+
+class ConnectionManager:
+    def __init__(self) -> None:
+        self.connections: set[WebSocket] = set()
+
+    async def broadcast(self, message: dict[str, Any]) -> None:
+        disconnected: list[WebSocket] = []
+        for connection in self.connections:
+            try:
+                await connection.send_json(message)
+            except Exception:
+                disconnected.append(connection)
+        for connection in disconnected:
+            self.connections.discard(connection)
+
+
+manager = ConnectionManager()
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def read_data() -> dict[str, Any]:
+    if not DATA_FILE.exists():
+        raise HTTPException(status_code=500, detail="Backend data file is missing")
+    try:
+        return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=500, detail="Backend data file is invalid") from error
+
+
+def write_data(data: dict[str, Any]) -> None:
+    DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def vehicle_connection_state(vehicle: dict[str, Any]) -> str:
+    if vehicle["status"] == "offline":
+        return "stopped"
+    if not vehicle.get("last_updated"):
+        return "demo"
+    last_updated = datetime.fromisoformat(vehicle["last_updated"])
+    age_seconds = (datetime.now(timezone.utc) - last_updated).total_seconds()
+    return "online" if age_seconds <= 30 else "stale"
+
+
+def public_vehicle(vehicle: dict[str, Any]) -> dict[str, Any]:
+    return {**vehicle, "connection_state": vehicle_connection_state(vehicle)}
+
+
+def distance_km(latitude: float, longitude: float, point: list[float]) -> float:
+    latitude_scale = 110.57
+    longitude_scale = 111.32
+    dx = (longitude - point[1]) * longitude_scale
+    dy = (latitude - point[0]) * latitude_scale
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def route_endpoints(route: dict[str, Any]) -> tuple[list[float], list[float]]:
+    path = ROOT / route["outbound_file"]
+    try:
+        geojson = json.loads(path.read_text(encoding="utf-8"))
+        coordinates = geojson.get("geometry", {}).get("coordinates") or geojson["features"][0]["geometry"]["coordinates"]
+        return [coordinates[0][1], coordinates[0][0]], [coordinates[-1][1], coordinates[-1][0]]
+    except (KeyError, IndexError, OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail=f"Route geometry is invalid for {route['id']}") from error
+
+
+def detect_direction(vehicle: dict[str, Any], route: dict[str, Any], latitude: float, longitude: float) -> str:
+    start, end = route_endpoints(route)
+    distance_to_start = distance_km(latitude, longitude, start)
+    distance_to_end = distance_km(latitude, longitude, end)
+    current = vehicle.get("direction")
+    if not current:
+        return "outbound" if distance_to_start <= distance_to_end else "inbound"
+    if current == "outbound" and distance_to_end <= 0.3:
+        return "inbound"
+    if current == "inbound" and distance_to_start <= 0.3:
+        return "outbound"
+    return current
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"status": "ok", "service": "songthaew-live-api", "time": now()}
+
+
+@app.get("/api/routes")
+def list_routes() -> list[dict[str, Any]]:
+    return read_data()["routes"]
+
+
+@app.get("/api/vehicles")
+def list_vehicles() -> list[dict[str, Any]]:
+    vehicles = read_data()["vehicles"]
+    return [
+        {**vehicle, "connection_state": vehicle_connection_state(vehicle)}
+        for vehicle in vehicles
+    ]
+
+
+@app.post("/api/vehicles/{vehicle_id}/location")
+async def update_location(vehicle_id: str, update: LocationUpdate) -> dict[str, Any]:
+    data = read_data()
+    vehicle = next((item for item in data["vehicles"] if item["id"] == vehicle_id), None)
+    if vehicle is None:
+        raise HTTPException(status_code=404, detail="Vehicle not found")
+    route = next((item for item in data["routes"] if item["id"] == vehicle["route_id"]), None)
+    if route is None:
+        raise HTTPException(status_code=500, detail="Vehicle route is missing")
+    vehicle["direction"] = detect_direction(vehicle, route, update.latitude, update.longitude)
+    vehicle["location"] = update.model_dump()
+    vehicle["status"] = "running"
+    vehicle["last_updated"] = now()
+    write_data(data)
+    message = {"type": "vehicle.location_updated", "vehicle": public_vehicle(vehicle)}
+    await manager.broadcast(message)
+    return public_vehicle(vehicle)
+
+
+@app.post("/api/vehicles/{vehicle_id}/status")
+async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate) -> dict[str, Any]:
+    data = read_data()
+    vehicle = next((item for item in data["vehicles"] if item["id"] == vehicle_id), None)
+    if vehicle is None:
+        raise HTTPException(status_code=404, detail="Vehicle not found")
+    vehicle["status"] = update.status
+    vehicle["last_updated"] = now()
+    write_data(data)
+    await manager.broadcast({"type": "vehicle.status_updated", "vehicle": public_vehicle(vehicle)})
+    return public_vehicle(vehicle)
+
+
+@app.post("/api/auth/driver/register")
+def register_driver(registration: DriverRegistration) -> dict[str, str]:
+    data = read_data()
+    if any(item["username"].lower() == registration.username.lower() for item in data["drivers"]):
+        raise HTTPException(status_code=409, detail="ชื่อผู้ใช้นี้ถูกใช้แล้ว")
+    route = next((item for item in data["routes"] if item["id"] == registration.route_id), None)
+    if route is None:
+        raise HTTPException(status_code=404, detail="ไม่พบสายรถที่เลือก")
+    if any(item.get("vehicle_id", "").lower() == registration.vehicle_id.lower() for item in data["drivers"]):
+        raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว")
+    vehicle = next((item for item in data["vehicles"] if item["id"].lower() == registration.vehicle_id.lower()), None)
+    if vehicle is None:
+        vehicle = {
+            "id": registration.vehicle_id,
+            "route_id": registration.route_id,
+            "direction": "outbound",
+            "status": "offline",
+            "location": None,
+            "last_updated": None,
+        }
+        data["vehicles"].append(vehicle)
+    elif vehicle["route_id"] != registration.route_id:
+        raise HTTPException(status_code=409, detail="รหัสรถนี้มีอยู่แล้วในสายอื่น")
+    driver = {
+        "id": f"driver-{registration.username}",
+        "username": registration.username,
+        "pin": registration.pin,
+        "vehicle_id": registration.vehicle_id,
+    }
+    data["drivers"].append(driver)
+    write_data(data)
+    return {"driver_id": driver["id"], "vehicle_id": vehicle["id"], "route_id": route["id"]}
+
+
+@app.post("/api/auth/driver")
+def driver_login(credentials: DriverLogin) -> dict[str, str]:
+    data = read_data()
+    driver = next(
+        (
+            item
+            for item in data["drivers"]
+            if item["username"] == credentials.username
+            and item["pin"] == credentials.pin
+        ),
+        None,
+    )
+    if driver is None:
+        raise HTTPException(status_code=401, detail="Invalid driver credentials")
+    return {
+        "access_token": secrets.token_urlsafe(24),
+        "token_type": "bearer",
+        "driver_id": driver["id"],
+        "vehicle_id": driver["vehicle_id"],
+    }
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket) -> None:
+    await websocket.accept()
+    manager.connections.add(websocket)
+    await websocket.send_json({"type": "connected", "time": now()})
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        manager.connections.discard(websocket)

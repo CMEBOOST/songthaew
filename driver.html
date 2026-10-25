@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Songthaew Live | หน้าคนขับ</title>
+    <link rel="stylesheet" href="driver.css" />
+  </head>
+  <body>
+    <main class="driver-shell">
+      <header class="page-header">
+        <div><p class="eyebrow">SONGTHAEW LIVE • DRIVER</p><h1>ศูนย์ควบคุมคนขับ</h1><p class="muted">ส่งตำแหน่งรถของคุณให้ผู้โดยสารแบบเรียลไทม์</p></div>
+        <span id="connection-status" class="badge">ยังไม่ได้เข้าสู่ระบบ</span>
+      </header>
+
+      <section id="login-panel" class="panel login-panel">
+        <div class="tabs"><button id="login-tab" class="tab active" type="button">เข้าสู่ระบบ</button><button id="register-tab" class="tab" type="button">ลงทะเบียนครั้งแรก</button></div>
+        <form id="login-form">
+          <h2>เข้าสู่ระบบคนขับ</h2>
+          <label>ชื่อผู้ใช้<input id="username" autocomplete="username" required /></label>
+          <label>PIN 4-6 หลัก<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" autocomplete="current-password" required /></label>
+          <button class="primary-button" type="submit">เข้าสู่ระบบ</button>
+        </form>
+        <form id="register-form" class="hidden">
+          <h2>ลงทะเบียนคนขับ</h2>
+          <p class="muted">ลงทะเบียนรถที่คุณขับประจำ ระบบจะผูกรถคันนี้ให้อัตโนมัติ</p>
+          <label>ชื่อผู้ใช้<input id="register-username" autocomplete="username" required /></label>
+          <label>ตั้ง PIN 4-6 หลัก<input id="register-pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required /></label>
+          <label>ยืนยัน PIN อีกครั้ง<input id="register-pin-confirm" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required /></label>
+          <label>เลขรถ/ทะเบียนรถที่ขับประจำ<input id="register-vehicle" maxlength="30" placeholder="เช่น มอ-01 หรือ กข 1234" required /></label>
+          <label>สายรถประจำ<select id="register-route" required></select></label>
+          <button class="primary-button" type="submit">ลงทะเบียน</button>
+        </form>
+        <p id="login-error" class="error-message" role="alert"></p>
+      </section>
+
+      <section id="control-panel" class="panel hidden">
+        <div class="panel-heading"><div><h2>เริ่มปฏิบัติงาน</h2><p id="driver-name" class="muted"></p></div><button id="logout-button" class="secondary-button" type="button">ออกจากระบบ</button></div>
+        <form id="trip-form">
+          <div class="assigned-vehicle"><span>รถประจำตัว</span><strong id="assigned-vehicle">-</strong><small id="assigned-route">-</small></div>
+          <div class="gps-card"><strong>ตำแหน่ง GPS</strong><span id="gps-status">ยังไม่ได้เริ่มส่งตำแหน่ง</span></div>
+          <button id="start-button" class="primary-button" type="submit">เริ่มเดินรถและแชร์ GPS</button>
+          <button id="stop-button" class="stop-button hidden" type="button">หยุดเดินรถ</button>
+        </form>
+        <p id="trip-error" class="error-message" role="alert"></p>
+      </section>
+    </main>
+    <script src="driver.js"></script>
+  </body>
+</html>

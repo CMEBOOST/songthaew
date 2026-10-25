@@ -1,0 +1,62 @@
+{
+  "routes": [
+    {
+      "id": "M",
+      "name": "สาย มอ แดง",
+      "label": "ขนส่งอุบลราชธานี - มหาวิทยาลัยอุบลราชธานี",
+      "color": "#f20d1b",
+      "outbound_file": "ไฟล์เส้นทาง/route-mor-daeng-outbound.geojson",
+      "inbound_file": "ไฟล์เส้นทาง/route-mor-daeng-inbound.geojson"
+    },
+    {
+      "id": "7",
+      "name": "สาย 7",
+      "label": "เส้นทางสาย 7",
+      "color": "#70269a",
+      "outbound_file": "ไฟล์เส้นทาง/route-7-outbound.geojson",
+      "inbound_file": null
+    }
+  ],
+  "vehicles": [
+    {
+      "id": "M-01",
+      "route_id": "M",
+      "direction": "outbound",
+      "status": "running",
+      "location": null,
+      "last_updated": null
+    },
+    {
+      "id": "M-02",
+      "route_id": "M",
+      "direction": "inbound",
+      "status": "running",
+      "location": null,
+      "last_updated": null
+    },
+    {
+      "id": "7-01",
+      "route_id": "7",
+      "direction": "outbound",
+      "status": "running",
+      "location": null,
+      "last_updated": null
+    },
+    {
+      "id": "7-02",
+      "route_id": "7",
+      "direction": "inbound",
+      "status": "running",
+      "location": null,
+      "last_updated": null
+    }
+  ],
+  "drivers": [
+    {
+      "id": "driver-demo",
+      "username": "driver",
+      "pin": "1234",
+      "vehicle_id": "M-01"
+    }
+  ]
+}

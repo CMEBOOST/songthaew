@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Songthaew Live | หลังบ้าน</title>
+    <link rel="stylesheet" href="admin.css" />
+  </head>
+  <body>
+    <main class="admin-shell">
+      <header>
+        <div><p class="eyebrow">SONGTHAEW LIVE</p><h1>หลังบ้านระบบขนส่ง</h1><p class="muted">ตรวจสอบสายรถ รถ และตำแหน่ง GPS จาก Backend</p></div>
+        <span id="connection" class="badge">กำลังเชื่อมต่อ</span>
+      </header>
+      <section class="stats">
+        <article><strong id="route-count">-</strong><span>สายรถ</span></article>
+        <article><strong id="vehicle-count">-</strong><span>รถทั้งหมด</span></article>
+        <article><strong id="running-count">-</strong><span>รถกำลังวิ่ง</span></article>
+      </section>
+      <section class="panel"><h2>สถานะรถ</h2><div id="vehicles" class="vehicle-grid"></div></section>
+    </main>
+    <script src="admin.js"></script>
+  </body>
+</html>
