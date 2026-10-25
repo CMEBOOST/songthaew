@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip } from 'react-leaflet'
+import { MapContainer, Marker, Polyline, TileLayer, Tooltip } from 'react-leaflet'
+import { divIcon } from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
@@ -78,6 +79,15 @@ function interpolate(points: Point[], progress: number): Point | null {
   return [start[0] + (end[0] - start[0]) * ratio, start[1] + (end[1] - start[1]) * ratio]
 }
 
+function vehicleIcon(color: string) {
+  return divIcon({
+    className: 'bus-marker',
+    html: `<span style="background:${color}">🚐</span>`,
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
+  })
+}
+
 function RouteGeometry({ route, inbound = false, points }: { route: RouteData; inbound?: boolean; points: Point[] }) {
   if (points.length < 2) return null
   return <Polyline positions={points} pathOptions={{ color: route.color, weight: inbound ? 3 : 5, opacity: inbound ? .65 : .95, dashArray: inbound ? '2 9' : undefined }} />
@@ -133,7 +143,7 @@ function UserPage() {
       <aside className="sidebar"><p className="eyebrow">REAL-TIME TRANSIT</p><h1>ติดตามรถของคุณ</h1><p className="muted">ติดตามรถสองแถวทั่วเมืองอุบลราชธานี</p><div className="stats"><strong>{activeVehicles.length}</strong><span>รถที่กำลังวิ่ง</span></div><div className="route-heading"><h2>สายรถทั้งหมด</h2><button onClick={() => setSelected(null)}>แสดงทุกสาย</button></div>
         {routes.map(route => <button key={route.id} className={`route-card ${selected === route.id ? 'selected' : ''}`} onClick={() => setSelected(selected === route.id ? null : route.id)}><span className="route-name"><i style={{ background: route.color }} />{route.name}</span><small>{route.label}</small><small>รถ {vehicles.filter(vehicle => vehicle.route_id === route.id).length} คัน</small></button>)}
       </aside>
-      <section className="map-wrap"><MapContainer center={[15.22, 104.875]} zoom={12} zoomControl><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{visibleRoutes.map(route => <span key={route.id}><RouteGeometry route={route} points={geometries[route.id]?.outbound || []} /><RouteGeometry route={route} inbound points={geometries[route.id]?.inbound || []} /></span>)}{activeVehicles.filter(vehicle => (!selected || vehicle.route_id === selected) && vehicle.location).map(vehicle => { const position = [vehicle.location!.latitude, vehicle.location!.longitude] as Point; return <CircleMarker key={vehicle.id} center={position} radius={9} pathOptions={{ color: '#fff', weight: 3, fillColor: vehicle.connection_state === 'demo' ? '#f59e0b' : '#3366ed', fillOpacity: vehicle.connection_state === 'stale' ? .55 : 1 }}><Tooltip direction="top">รถ {vehicle.id} • {vehicle.connection_state === 'demo' ? 'กำลังจำลองการเดินรถ' : vehicle.connection_state === 'stale' ? 'สัญญาณล่าสุด' : 'GPS จริง'}</Tooltip></CircleMarker> })}</MapContainer></section>
+      <section className="map-wrap"><MapContainer center={[15.22, 104.875]} zoom={12} zoomControl><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{visibleRoutes.map(route => <span key={route.id}><RouteGeometry route={route} points={geometries[route.id]?.outbound || []} /><RouteGeometry route={route} inbound points={geometries[route.id]?.inbound || []} /></span>)}{activeVehicles.filter(vehicle => (!selected || vehicle.route_id === selected) && vehicle.location).map(vehicle => { const route = routes.find(item => item.id === vehicle.route_id); const position = [vehicle.location!.latitude, vehicle.location!.longitude] as Point; const stale = vehicle.connection_state === 'stale'; return <Marker key={vehicle.id} position={position} icon={vehicleIcon(route?.color || '#3366ed')} opacity={stale ? .55 : 1}><Tooltip direction="top" offset={[0, -16]}><strong>รถ {vehicle.id}</strong><br />{route?.name}<br />{vehicle.connection_state === 'demo' ? 'โหมดจำลองการเดินรถ' : stale ? 'สัญญาณขาดหาย • ตำแหน่งล่าสุด' : route?.label}</Tooltip></Marker> })}</MapContainer></section>
     </main>
   </div>
 }
