@@ -67,17 +67,17 @@ def test_missing_user_agent_is_a_bot(client):
     assert stored(main.storage) == {}
 
 
-def test_601st_request_from_one_ip_is_rate_limited(client):
-    for _ in range(600):
+def test_121st_request_from_one_ip_is_rate_limited(client):
+    for _ in range(120):
         assert client.post("/api/visits", json={"visitor_id": VID}).status_code == 204
     response = client.post("/api/visits", json={"visitor_id": VID})
     assert response.status_code == 429
     assert int(response.headers["Retry-After"]) >= 1
-    assert stored(main.storage) == {VID: 600}
+    assert stored(main.storage) == {VID: 120}
 
 
 def test_rate_limited_requests_are_not_counted_even_from_bots(client):
-    for _ in range(600):
+    for _ in range(120):
         client.post("/api/visits", json={"visitor_id": VID}, headers={"User-Agent": "curl/8"})
     assert client.post("/api/visits", json={"visitor_id": VID}).status_code == 429
 

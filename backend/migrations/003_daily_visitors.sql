@@ -13,6 +13,7 @@ create table if not exists daily_visitors (
 create index if not exists daily_visitors_day_idx on daily_visitors (day);
 
 alter table daily_visitors enable row level security;
+revoke all on daily_visitors from anon, authenticated;
 
 -- Count one visit: first visit of the day inserts visits = 1, later ones add 1 (atomic).
 create or replace function record_visit(p_day date, p_visitor uuid)

@@ -149,7 +149,8 @@ def retention_settings() -> tuple[int, int]:
 
 
 def visit_retention_days() -> int:
-    return retention_days("VISIT_RETENTION_DAYS", DEFAULT_VISIT_RETENTION_DAYS)
+    days = retention_days("VISIT_RETENTION_DAYS", DEFAULT_VISIT_RETENTION_DAYS)
+    return max(days, 30) if days else 0  # the admin summary looks back 30 days
 
 
 async def run_retention(now: datetime | None = None) -> dict[str, int]:
