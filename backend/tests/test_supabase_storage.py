@@ -86,3 +86,16 @@ def test_detect_direction_uses_supplied_geojson():
     vehicle = {"direction": None}
     assert detect_direction(vehicle, {"id": "X"}, 15.0, 104.0, geojson=LINE) == "outbound"
     assert detect_direction(vehicle, {"id": "X"}, 15.1, 104.1, geojson=LINE) == "inbound"
+
+
+def test_update_location_without_route_path_returns_invalid_geometry_500(storage, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(main, "storage", storage)
+    storage.client.tables["route_paths"].clear()
+    headers = {"Authorization": f"Bearer {main.create_access_token('driver-demo', 'M-01')}"}
+    response = TestClient(main.app).post(
+        "/api/vehicles/M-01/location", json={"latitude": 15.0, "longitude": 104.0}, headers=headers
+    )
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Route geometry is invalid for M"

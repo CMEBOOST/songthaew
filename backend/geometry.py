@@ -32,7 +32,8 @@ def endpoints_from_geojson(geojson: dict[str, Any]) -> tuple[list[float], list[f
 
 
 def route_endpoints(route: dict[str, Any]) -> tuple[list[float], list[float]]:
-    path = route_geojson_path(route["outbound_file"])
+    file_name = route.get("outbound_file")
+    path = route_geojson_path(file_name) if file_name else None
     try:
         if path is None:
             raise OSError("route geometry file not found")
