@@ -74,14 +74,14 @@ function okDirections(r: ReturnType<typeof computeRouteEta>): DirectionEta[] {
 }
 
 describe('computeRouteEta', () => {
-  it('eta for a vehicle 1000 m behind the user', () => {
-    const r = computeRouteEta(GEOM, [veh('v1', 'outbound', pointAlong(4000))], pointAlong(5000))
+  it('eta for a vehicle 900 m behind the user', () => {
+    const r = computeRouteEta(GEOM, [veh('v1', 'outbound', pointAlong(4100))], pointAlong(5000))
     const out = okDirections(r)[0]
     expect(out.status).toBe('eta')
     if (out.status !== 'eta') return
     expect(out.minMinutes).toBe(3)
     expect(out.maxMinutes).toBe(4)
-    expect(Math.abs(out.distanceMeters - 1000)).toBeLessThan(5)
+    expect(Math.abs(out.distanceMeters - 900)).toBeLessThan(5)
     expect(out.vehicleId).toBe('v1')
   })
 
@@ -111,6 +111,16 @@ describe('computeRouteEta', () => {
   it('ignores a vehicle off the path', () => {
     const r = computeRouteEta(GEOM, [veh('v', 'outbound', pointAlong(4000, 150))], pointAlong(5000))
     expect(okDirections(r)[0].status).toBe('none')
+  })
+
+  it('rounds the range up to whole minutes', () => {
+    // 900 m: fast 416.67 m/min -> 2.16 -> 3, slow 250 m/min -> 3.6 -> 4.
+    const r = computeRouteEta(GEOM, [veh('v', 'outbound', pointAlong(4100))], pointAlong(5000))
+    const out = okDirections(r)[0]
+    expect(out.status).toBe('eta')
+    if (out.status !== 'eta') return
+    expect(out.minMinutes).toBe(3)
+    expect(out.maxMinutes).toBe(4)
   })
 
   it('distance 0 gives one minute', () => {
@@ -155,26 +165,51 @@ describe('computeRouteEta', () => {
   it('route without inbound geometry reports only outbound', () => {
     const r = computeRouteEta(
       { outbound: LINE, inbound: [] },
-      [veh('in', 'inbound', pointAlong(4000)), veh('out', 'outbound', pointAlong(4000))],
+      [veh('in', 'inbound', pointAlong(4900)), veh('out', 'outbound', pointAlong(4000))],
       pointAlong(5000),
     )
     const dirs = okDirections(r)
     expect(dirs.length).toBe(1)
     expect(dirs[0].direction).toBe('outbound')
+    expect(dirs[0].status).toBe('eta')
+    if (dirs[0].status !== 'eta') return
+    expect(dirs[0].vehicleId).toBe('out')
+    expect(Math.abs(dirs[0].distanceMeters - 1000)).toBeLessThan(5)
   })
 
   it('unavailable when both paths are empty', () => {
     expect(computeRouteEta({ outbound: [], inbound: [] }, [], pointAlong(0)).status).toBe('unavailable')
   })
 
-  it('ambiguous user position yields none', () => {
-    const path = hairpin(20)
-    const r = computeRouteEta(
-      { outbound: path, inbound: [] },
-      [veh('v', 'outbound', pointAlong(1000))],
-      pointAlong(2500, 10),
-    )
-    expect(okDirections(r)[0].status).toBe('none')
+  describe('ambiguous user position', () => {
+    // Only the stretch around 2500 m is near another pass; the vehicle at 1000 m is not.
+    const path: Point[] = [
+      pointAlong(0),
+      pointAlong(5000),
+      pointAlong(5000, 400),
+      pointAlong(3000, 400),
+      pointAlong(3000, 20),
+      pointAlong(2000, 20),
+    ]
+    const vehicle = veh('v', 'outbound', pointAlong(1000))
+
+    it('the fixture is ambiguous only for the user spot', () => {
+      expect(projectOnPath(path, pointAlong(2500, 10))!.ambiguous).toBe(true)
+      expect(projectOnPath(path, pointAlong(1000))!.ambiguous).toBe(false)
+    })
+
+    it('yields none even though a vehicle is behind', () => {
+      const r = computeRouteEta({ outbound: path, inbound: [] }, [vehicle], pointAlong(2500, 10))
+      expect(okDirections(r)[0].status).toBe('none')
+    })
+
+    it('control: an unambiguous user spot on the same path gives an eta', () => {
+      const r = computeRouteEta({ outbound: path, inbound: [] }, [vehicle], pointAlong(4500))
+      const out = okDirections(r)[0]
+      expect(out.status).toBe('eta')
+      if (out.status !== 'eta') return
+      expect(out.vehicleId).toBe('v')
+    })
   })
 
   it('simulated flag follows the chosen vehicle', () => {
@@ -196,10 +231,12 @@ describe('directionLabel', () => {
   const base = { name: 'สาย 7', origin_name: 'ตลาดวารินฯ', destination_name: 'มหาวิทยาลัยอุบลราชธานี' }
   it('outbound uses destination', () => expect(directionLabel(base, 'outbound')).toBe('ไป มหาวิทยาลัยอุบลราชธานี'))
   it('inbound uses origin', () => expect(directionLabel(base, 'inbound')).toBe('ไป ตลาดวารินฯ'))
-  it('falls back to route name (outbound)', () =>
-    expect(directionLabel({ name: 'สาย 7', origin_name: null, destination_name: null }, 'outbound')).toBe('ไป สาย 7'))
-  it('falls back to route name (inbound)', () =>
-    expect(directionLabel({ name: 'สาย 7' }, 'inbound')).toBe('ไป สาย 7'))
+  it('falls back to ขาไป without a destination name', () =>
+    expect(directionLabel({ name: 'สาย 7', origin_name: null, destination_name: null }, 'outbound')).toBe('ขาไป'))
+  it('falls back to ขากลับ without an origin name', () =>
+    expect(directionLabel({ name: 'สาย 7' }, 'inbound')).toBe('ขากลับ'))
+  it('treats an empty name as missing', () =>
+    expect(directionLabel({ name: 'สาย 7', origin_name: '', destination_name: '' }, 'outbound')).toBe('ขาไป'))
 })
 
 describe('accuracyState', () => {

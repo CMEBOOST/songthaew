@@ -124,7 +124,7 @@ export function directionLabel(
   direction: DirectionKey,
 ): string {
   const target = direction === 'outbound' ? route.destination_name : route.origin_name
-  return `ไป ${target || route.name}`
+  return target ? `ไป ${target}` : direction === 'outbound' ? 'ขาไป' : 'ขากลับ'
 }
 
 export type AccuracyState = 'ok' | 'warn' | 'hidden'

@@ -19,7 +19,7 @@ export default function UserPage() {
   const [simulationOn, setSimulationOn] = useState(true)
   const [userPosition, setUserPosition] = useState<Point | null>(null)
   const [accuracy, setAccuracy] = useState(0)
-  const [locationStatus, setLocationStatus] = useState('กำลังขอสิทธิ์ตำแหน่ง...')
+  const [locationStatus, setLocationStatus] = useState('แตะ "ใช้ตำแหน่ง" เพื่อดูเวลารถมาถึง')
   const [locationLoading, setLocationLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [zoomIn, setZoomIn] = useState(0)
@@ -31,7 +31,7 @@ export default function UserPage() {
     const geometry = geometries[route.id]
     return [...(geometry?.outbound || []), ...(geometry?.inbound || [])]
   }), [geometries, visibleRoutes])
-  const requestLocation = () => {
+  const requestLocation = (allowCached = false) => {
     if (!('geolocation' in navigator)) return setLocationStatus('เบราว์เซอร์ไม่รองรับ Location')
     setLocationLoading(true)
     setLocationStatus('กรุณาอนุญาต Location ใน Browser...')
@@ -44,11 +44,11 @@ export default function UserPage() {
     }, locationError => {
       setLocationStatus(({ 1: 'ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง', 2: 'ไม่สามารถระบุตำแหน่งได้', 3: 'ค้นหาตำแหน่งใช้เวลานานเกินไป' } as Record<number, string>)[locationError.code] || 'เกิดข้อผิดพลาดในการค้นหา')
       setLocationLoading(false)
-    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 })
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: allowCached ? 30000 : 0 })
   }
   useEffect(() => {
     if (!navigator.permissions?.query) return
-    navigator.permissions.query({ name: 'geolocation' }).then(result => { if (result.state === 'granted') requestLocation() }).catch(() => {})
+    navigator.permissions.query({ name: 'geolocation' }).then(result => { if (result.state === 'granted') requestLocation(true) }).catch(() => {})
   }, [])
   useEffect(() => {
     setSimulation(current => {
@@ -90,10 +90,10 @@ export default function UserPage() {
   const activeVehicles = displayVehicles.filter(vehicle => vehicle.status !== 'offline' && vehicle.connection_state !== 'stopped')
   const etaVehicles = (routeId: string): EtaVehicle[] => activeVehicles.flatMap(vehicle => vehicle.route_id === routeId && vehicle.location ? [{ id: vehicle.id, direction: vehicle.direction, location: [vehicle.location.latitude, vehicle.location.longitude] as Point, simulated: vehicle.connection_state === 'demo' }] : [])
   return <div className="app-shell">
-    <header className="topbar"><div className="brand">🚐 <span>Songthaew Ubon <b>Live</b></span></div><nav><SessionNav /></nav><span className={`connection ${error ? 'error' : ''}`}>{error ? error : '● Realtime'}</span><button className="report-button" aria-label="แจ้งปัญหา" onClick={() => setReportOpen(true)}><span aria-hidden>⚑</span> <span className="report-button-label">แจ้งปัญหา</span></button><button className="icon-button" onClick={requestLocation} title="ขอตำแหน่งปัจจุบันของฉัน">⌖</button><span className="profile">👤 ผู้โดยสาร</span></header>
+    <header className="topbar"><div className="brand">🚐 <span>Songthaew Ubon <b>Live</b></span></div><nav><SessionNav /></nav><span className={`connection ${error ? 'error' : ''}`}>{error ? error : '● Realtime'}</span><button className="report-button" aria-label="แจ้งปัญหา" onClick={() => setReportOpen(true)}><span aria-hidden>⚑</span> <span className="report-button-label">แจ้งปัญหา</span></button><button className="icon-button" onClick={() => requestLocation()} title="ขอตำแหน่งปัจจุบันของฉัน">⌖</button><span className="profile">👤 ผู้โดยสาร</span></header>
     <main className="user-layout">
       <aside className="sidebar"><p className="eyebrow">REAL-TIME TRANSIT</p><h1>ติดตามรถของคุณ</h1><p className="muted">ติดตามรถสองแถวทั่วเมืองอุบลราชธานีแบบเรียลไทม์</p><div className="stats-row"><div><strong>{activeVehicles.length}</strong><span>รถที่กำลังวิ่ง</span></div><div><strong>{visibleRoutes.reduce((count, route) => count + routeStops(route, geometries[route.id]?.outbound || []).length, 0)}</strong><span>ต้นทาง / ปลายทาง</span></div></div>
-        <div className="location-card"><strong>⌖ ตำแหน่งของฉัน</strong><p>{locationStatus}</p><button onClick={requestLocation} disabled={locationLoading}>{locationLoading ? 'กำลังค้นหา...' : userPosition ? 'อัปเดตอีกครั้ง' : 'ใช้ตำแหน่ง'}</button></div>
+        <div className="location-card"><strong>⌖ ตำแหน่งของฉัน</strong><p>{locationStatus}</p><button onClick={() => requestLocation()} disabled={locationLoading}>{locationLoading ? 'กำลังค้นหา...' : userPosition ? 'อัปเดตอีกครั้ง' : 'ใช้ตำแหน่ง'}</button></div>
         <div className="route-heading"><h2>สายรถทั้งหมด <small>{routes.length} สาย</small></h2><button onClick={() => setSelected(null)}>แสดงทุกสาย</button></div><input className="search-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="ค้นหาจุดจอดหรือสายรถ..." />
         {routes.map(route => <button key={route.id} className={`route-card ${selected === route.id ? 'selected' : ''}`} onClick={() => setSelected(selected === route.id ? null : route.id)}><span className="route-name"><i style={{ background: route.color }} />{route.name}</span><small>{route.label}</small><small>รถ {vehicles.filter(vehicle => vehicle.route_id === route.id).length} คัน</small><RouteEta route={route} geometry={geometries[route.id]} vehicles={etaVehicles(route.id)} user={userPosition} accuracy={accuracy} /></button>)}
         <div className="simulation-control"><span><i className={`pulse-dot ${simulationOn ? 'on' : ''}`} /> จำลองการเดินรถ</span><button className={`switch ${simulationOn ? 'active' : ''}`} onClick={() => setSimulationOn(value => !value)}><span /></button></div><p className="last-update">อัปเดตล่าสุด <strong>เมื่อสักครู่</strong></p>
