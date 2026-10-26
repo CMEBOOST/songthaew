@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { API, getJson } from '../lib/api'
+import { createLatestSender } from '../lib/latestSender'
 import { loadSession } from '../lib/session'
 import { useLogout } from '../hooks/useLogout'
 import { useTransitData } from '../hooks/useTransitData'
@@ -15,6 +16,7 @@ export default function DriverPage() {
   const logout = useLogout()
   const [message, setMessage] = useState('ยังไม่ได้เริ่มงาน')
   const [error, setError] = useState('')
+  const [sendFailed, setSendFailed] = useState(false)
   const [assignedRouteId, setAssignedRouteId] = useState('')
   const [watchId, setWatchId] = useState<number | null>(null)
   const watchIdRef = useRef<number | null>(null)
@@ -24,10 +26,11 @@ export default function DriverPage() {
   const isRunning = watchId !== null
   const screenKeptOn = useWakeLock(isRunning)
 
-  const postVehicle = useCallback((path: 'status' | 'location', body: unknown) => fetch(`${API}/api/vehicles/${encodeURIComponent(assignedVehicle)}/${path}`, {
+  const postVehicle = useCallback((path: 'status' | 'location', body: unknown, signal?: AbortSignal) => fetch(`${API}/api/vehicles/${encodeURIComponent(assignedVehicle)}/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
     body: JSON.stringify(body),
+    signal,
   }), [assignedVehicle, accessToken])
 
   const endSession = useCallback(() => {
@@ -37,6 +40,23 @@ export default function DriverPage() {
     latestPosition.current = null
     logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่')
   }, [logout])
+  type Fix = { latitude: number; longitude: number; accuracy: number }
+  const locationSender = useMemo(() => createLatestSender<Fix, { unauthorized: true } | { vehicle: Vehicle }>({
+    send: async (fix, signal) => {
+      const response = await postVehicle('location', fix, signal)
+      if (response.status === 401) return { unauthorized: true }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return { vehicle: await response.json() as Vehicle }
+    },
+    onResult: (result, fix) => {
+      if ('unauthorized' in result) return endSession()
+      setSendFailed(false)
+      setMessage(`${result.vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'} • GPS ±${Math.round(fix.accuracy)} ม.`)
+    },
+    onError: () => setSendFailed(true),
+  }), [postVehicle, endSession])
+
+  useEffect(() => () => locationSender.cancel(), [locationSender])
 
   useEffect(() => {
     if (!assignedVehicle) return
@@ -52,6 +72,7 @@ export default function DriverPage() {
   }
 
   const stopTrip = async () => {
+    locationSender.cancel()
     if (watchId !== null) navigator.geolocation.clearWatch(watchId)
     watchIdRef.current = null
     setWatchId(null)
@@ -61,20 +82,17 @@ export default function DriverPage() {
 
   const startTrip = async () => {
     setError('')
+    setSendFailed(false)
     if (!navigator.geolocation) return setError('เบราว์เซอร์ไม่รองรับ GPS')
     try {
-      const id = navigator.geolocation.watchPosition(async position => {
-        latestPosition.current = { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }
-        try {
-          const response = await postVehicle('location', { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy })
-          if (response.status === 401) return endSession()
-          if (!response.ok) throw new Error()
-          const vehicle: Vehicle = await response.json()
-          setMessage(`${vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'} • GPS ±${Math.round(position.coords.accuracy)} ม.`)
-        } catch { setError('ส่งตำแหน่ง GPS ไม่สำเร็จ') }
+      const id = navigator.geolocation.watchPosition(position => {
+        const fix = { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }
+        latestPosition.current = fix
+        locationSender.push(fix)
       }, gpsError => {
         if (gpsError.code !== 1) return setError('ไม่สามารถอ่านตำแหน่ง GPS ได้')
         navigator.geolocation.clearWatch(id)
+        locationSender.cancel()
         watchIdRef.current = null
         setWatchId(null)
         const hadFix = latestPosition.current !== null
@@ -91,19 +109,12 @@ export default function DriverPage() {
 
   useEffect(() => {
     if (watchId === null || !assignedVehicle) return
-    const heartbeat = window.setInterval(async () => {
+    const heartbeat = window.setInterval(() => {
       const position = latestPosition.current
-      if (!position) return
-      try {
-        const response = await postVehicle('location', position)
-        if (response.status === 401) return endSession()
-        if (!response.ok) throw new Error()
-      } catch {
-        setError('ส่งตำแหน่ง GPS ไม่สำเร็จ')
-      }
+      if (position) locationSender.push(position)
     }, 10000)
     return () => window.clearInterval(heartbeat)
-  }, [assignedVehicle, endSession, postVehicle, watchId])
+  }, [assignedVehicle, locationSender, watchId])
 
   const noVehicle = session !== null && !assignedVehicle
   useEffect(() => { if (noVehicle) logout('บัญชีนี้ยังไม่มีรถประจำตัว') }, [noVehicle, logout])
@@ -113,6 +124,6 @@ export default function DriverPage() {
   if (!session) return <Navigate to="/login" replace />
   if (!assignedVehicle) return null
   return <SimplePage title="ศูนย์ควบคุมคนขับ" subtitle="ส่งตำแหน่งรถให้ผู้โดยสารแบบเรียลไทม์" onLogout={() => { void stopTrip(); logout() }}><section className="driver-panel panel">
-    <div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังเชื่อมต่อ GPS' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p><div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>{isRunning && <p className="muted">{screenKeptOn ? 'กันหน้าจอดับอยู่ระหว่างเดินรถ' : 'กันหน้าจอดับไม่ได้ กรุณาเปิดหน้านี้ค้างไว้และอย่าล็อกจอ'}</p>}{isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={startTrip}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { void stopTrip(); logout() }}>ออกจากระบบ</button><p className="error">{error}</p>
+    <div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังเชื่อมต่อ GPS' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p><div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>{isRunning && <p className="muted">{screenKeptOn ? 'กันหน้าจอดับอยู่ระหว่างเดินรถ' : 'กันหน้าจอดับไม่ได้ กรุณาเปิดหน้านี้ค้างไว้และอย่าล็อกจอ'}</p>}{isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={startTrip}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { void stopTrip(); logout() }}>ออกจากระบบ</button><p className="error">{error || (sendFailed ? 'ส่งตำแหน่ง GPS ไม่สำเร็จ ระบบจะลองส่งใหม่อัตโนมัติ' : '')}</p>
   </section></SimplePage>
 }
