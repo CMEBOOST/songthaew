@@ -34,8 +34,14 @@ def is_unique_violation(error: Exception) -> bool:
     return getattr(error, "code", None) == "23505"
 
 
-def exact_ilike(value: str) -> str:
-    """Escape LIKE wildcards so ilike matches the whole value case-insensitively and nothing else."""
+def exact_ilike(value: str) -> str | None:
+    """Escape LIKE wildcards so ilike matches the whole value case-insensitively and nothing else.
+
+    PostgREST reads '*' in a like/ilike value as '%' and offers no escape for it, so a value
+    containing '*' cannot be matched exactly: None tells the caller to treat it as matching nothing.
+    """
+    if "*" in value:
+        return None
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
@@ -108,7 +114,10 @@ class Storage:
     def find_driver(self, username: str) -> dict[str, Any] | None:
         if self.client is None:
             return next((item for item in self._read_json()["drivers"] if item["username"].lower() == username.lower()), None)
-        result = self.client.table("accounts").select("id,username,pin_hash,role,status").ilike("username", exact_ilike(username)).limit(1).execute()
+        pattern = exact_ilike(username)
+        if pattern is None:
+            return None
+        result = self.client.table("accounts").select("id,username,pin_hash,role,status").ilike("username", pattern).limit(1).execute()
         if not result.data:
             return None
         account = result.data[0]
@@ -128,7 +137,10 @@ class Storage:
     def vehicle_driver_exists(self, vehicle_id: str) -> bool:
         if self.client is None:
             return any((item.get("vehicle_id") or "").lower() == vehicle_id.lower() for item in self._read_json()["drivers"])
-        result = self.client.table("vehicles").select("id,account_id").ilike("id", exact_ilike(vehicle_id)).limit(1).execute()
+        pattern = exact_ilike(vehicle_id)
+        if pattern is None:
+            return False
+        result = self.client.table("vehicles").select("id,account_id").ilike("id", pattern).limit(1).execute()
         return any(row.get("account_id") is not None for row in result.data or [])
 
     def ensure_seed_admin(self) -> None:
@@ -147,7 +159,8 @@ class Storage:
         data["drivers"].extend(missing)
         self._write_json(data)
 
-    def set_account_pin_hash(self, username: str, pin_hash: str) -> None:
+    def set_account_pin_hash(self, username: str, pin_hash: str, role: str | None = None) -> None:
+        """Replace an account's PIN hash. In Supabase mode `role` restricts the update to accounts with that role."""
         if self.client is None:
             data = self._read_json()
             for item in data["drivers"]:
@@ -156,7 +169,13 @@ class Storage:
                     item.pop("pin", None)
             self._write_json(data)
             return
-        self.client.table("accounts").update({"pin_hash": pin_hash}).ilike("username", exact_ilike(username)).execute()
+        pattern = exact_ilike(username)
+        if pattern is None:
+            return
+        query = self.client.table("accounts").update({"pin_hash": pin_hash}).ilike("username", pattern)
+        if role is not None:
+            query = query.eq("role", role)
+        query.execute()
 
     def create_driver_account(self, driver: dict[str, Any], vehicle: dict[str, Any] | None) -> dict[str, Any]:
         """Create a driver account and claim its vehicle; on any conflict nothing created here remains.
@@ -215,7 +234,8 @@ class Storage:
                 logger.exception("Could not remove account %s after a failed registration", account_id)
         if vehicle_id is not None:
             try:
-                self.client.table("vehicles").delete().eq("id", vehicle_id).execute()
+                # Only if still unclaimed: a vehicle someone else linked in the meantime must survive.
+                self.client.table("vehicles").delete().eq("id", vehicle_id).is_("account_id", "null").execute()
             except Exception:
                 logger.exception("Could not remove vehicle %s after a failed registration", vehicle_id)
 
@@ -236,8 +256,11 @@ class Storage:
         """Record the last successful login (Supabase only); a failure here must never break login."""
         if self.client is None:
             return
+        pattern = exact_ilike(username)
+        if pattern is None:
+            return
         try:
-            self.client.table("accounts").update({"last_login_at": datetime.now(timezone.utc).isoformat()}).ilike("username", exact_ilike(username)).execute()
+            self.client.table("accounts").update({"last_login_at": datetime.now(timezone.utc).isoformat()}).ilike("username", pattern).execute()
         except Exception:
             logger.warning("Could not record last login for %s", username, exc_info=True)
 

@@ -128,7 +128,8 @@ def test_failed_link_deletes_account_and_new_vehicle(supabase_storage):
         supabase_storage.create_driver_account({"username": "late", "pin_hash": "h", "vehicle_id": "Z-01"}, new_vehicle)
     assert str(error.value) == "vehicle"
     assert client.tables["accounts"] == []
-    assert client.tables["vehicles"] == []
+    # The vehicle was claimed by someone else in the window, so it must survive.
+    assert [(row["id"], row["account_id"]) for row in client.tables["vehicles"]] == [("Z-01", "someone-else")]
 
 
 def test_username_unique_violation_removes_vehicle_created_here(supabase_storage):
@@ -286,3 +287,67 @@ def test_vehicle_driver_exists_is_case_insensitive_and_needs_account(supabase_st
     supabase_storage.client.tables["vehicles"][0]["account_id"] = "acc-1"
     assert supabase_storage.vehicle_driver_exists("z-01") is True
     assert supabase_storage.vehicle_driver_exists("Z_01") is False
+
+
+class RecordingClient:
+    def __init__(self):
+        self.calls = []
+
+    def table(self, name):
+        self.calls.append(name)
+        raise AssertionError(f"unexpected query on {name}")
+
+
+@pytest.mark.parametrize("name", ["ad*", "*", "a*b"])
+def test_star_in_a_name_matches_nothing_and_issues_no_query(tmp_path, name):
+    storage = Storage(tmp_path / "x.json", client=RecordingClient())
+    assert storage.find_driver(name) is None
+    assert storage.driver_exists(name) is False
+    assert storage.vehicle_driver_exists(name) is False
+    storage.touch_login(name)
+    storage.set_account_pin_hash(name, "h", role="admin")
+    assert storage.client.calls == []
+
+
+def test_login_with_star_does_not_match_admin(sb, supabase_storage):
+    supabase_storage.client.tables["accounts"].append(
+        {"id": "acc-admin", "username": "admin", "pin_hash": hashed("4321"), "role": "admin", "status": "active"}
+    )
+    # The fake has no '*' semantics; emulate PostgREST by making ilike treat '*' as '%'.
+    original = supabase_storage.client.table
+
+    def table(name):
+        query = original(name)
+        real = query.ilike
+        query.ilike = lambda column, pattern: real(column, pattern.replace("*", "%"))
+        return query
+
+    supabase_storage.client.table = table
+    assert login(sb, "ad*", "4321").status_code == 401
+    assert login(sb, "admin", "4321").status_code == 200
+
+
+def test_admin_pin_does_not_touch_non_admin_account_named_admin(sb, supabase_storage, monkeypatch, caplog):
+    supabase_storage.client.tables["accounts"].append(
+        {"id": "acc-x", "username": "Admin", "pin_hash": "$2b$driver", "role": "driver", "status": "active"}
+    )
+    monkeypatch.setenv("ADMIN_PIN", "4321")
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        main.configure_admin_account()
+    assert supabase_storage.client.tables["accounts"][0]["pin_hash"] == "$2b$driver"
+    assert len(supabase_storage.client.tables["accounts"]) == 1
+    assert any("admin" in r.getMessage().lower() and r.levelno == logging.WARNING for r in caplog.records)
+
+
+def test_set_account_pin_hash_with_role_skips_other_roles(supabase_storage):
+    supabase_storage.client.tables["accounts"].append(
+        {"id": "acc-x", "username": "admin", "pin_hash": "old", "role": "driver", "status": "active"}
+    )
+    supabase_storage.set_account_pin_hash("admin", "new", role="admin")
+    assert supabase_storage.client.tables["accounts"][0]["pin_hash"] == "old"
+
+
+def test_inactive_logins_are_recorded_as_failures(sb, supabase_storage):
+    seed_driver(supabase_storage, status="inactive")
+    statuses = [login(sb, "driver", "1234").status_code for _ in range(6)]
+    assert statuses == [401] * 5 + [429]

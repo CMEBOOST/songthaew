@@ -91,8 +91,16 @@ def configure_admin_account() -> None:
 
 
 def configure_supabase_admin(admin_pin: str | None) -> None:
-    """Supabase has no default admin: one is created only from a valid ADMIN_PIN and never overwritten by ensure_admin_account."""
-    admin_exists = storage.find_driver("admin") is not None
+    """Supabase has no default admin: one is created only from a valid ADMIN_PIN.
+
+    ensure_admin_account never overwrites an existing admin, but when ADMIN_PIN is set and an admin
+    exists, set_account_pin_hash replaces that admin's PIN (as in JSON mode). An account named
+    "admin" that is not an admin is never touched.
+    """
+    found = storage.find_driver("admin")
+    if found is not None and found.get("role") != "admin":
+        logger.warning("An account named 'admin' exists but is not an admin; leaving it unchanged")
+    admin_exists = found is not None and found.get("role") == "admin"
     if not admin_pin:
         if not admin_exists:
             logger.warning("No admin account exists; set ADMIN_PIN (4-6 digits) in backend/.env to create one")
@@ -102,8 +110,8 @@ def configure_supabase_admin(admin_pin: str | None) -> None:
         return
     pin_hash = bcrypt.hashpw(admin_pin.encode(), bcrypt.gensalt()).decode()
     if admin_exists:
-        storage.set_account_pin_hash("admin", pin_hash)
-    else:
+        storage.set_account_pin_hash("admin", pin_hash, role="admin")
+    elif found is None:
         storage.ensure_admin_account(pin_hash)
 
 
