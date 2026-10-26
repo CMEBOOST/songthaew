@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { API } from '../lib/api'
+import { orientInbound } from '../lib/geo'
 import type { Point, RouteData } from '../types'
 
 export function useRouteGeometries(routes: RouteData[]) {
@@ -16,7 +17,7 @@ export function useRouteGeometries(routes: RouteData[]) {
       }
       const outbound = await load('outbound')
       const inbound = route.inbound_file === null ? [] : await load('inbound')
-      return [route.id, { outbound, inbound }] as const
+      return [route.id, { outbound, inbound: orientInbound(outbound, inbound) }] as const
     })).then(entries => {
       if (!cancelled) setGeometries(Object.fromEntries(entries))
     }).catch(() => undefined)

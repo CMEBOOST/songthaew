@@ -17,3 +17,18 @@ export function routeStops(route: RouteData, geometry: Point[]): Stop[] {
     { name: `ปลายทาง • ${route.destination_name ?? route.name}`, position: geometry[geometry.length - 1] },
   ]
 }
+
+function squaredMeters(a: Point, b: Point): number {
+  const mx = Math.cos((a[0] * Math.PI) / 180)
+  const dx = (a[1] - b[1]) * mx
+  const dy = a[0] - b[0]
+  return dx * dx + dy * dy
+}
+
+/** Returns the inbound path ordered in its direction of travel (destination to origin). */
+export function orientInbound(outbound: Point[], inbound: Point[]): Point[] {
+  if (inbound.length < 2 || outbound.length < 2) return inbound
+  const nearStart = squaredMeters(inbound[0], outbound[0])
+  const nearEnd = squaredMeters(inbound[0], outbound[outbound.length - 1])
+  return nearStart < nearEnd ? [...inbound].reverse() : inbound
+}
