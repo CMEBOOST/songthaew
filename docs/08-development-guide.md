@@ -80,6 +80,8 @@ npm run build
 6. Restart FastAPI
 7. ตรวจ `GET /api/health` โดยฟิลด์ `storage` ต้องเป็น `supabase`
 
+ในโหมด Supabase Backend จะ query ตาราง `accounts` ตอนเริ่มทำงาน ถ้าเชื่อมฐานข้อมูลไม่ได้หรือยังไม่ได้รัน migration จะ fail ทันที
+
 **คำเตือน:** `001_schema.sql` จะ drop ตารางเดิม (`routes`, `vehicles`, `drivers`, `trips`, `vehicle_locations` และตารางใหม่) ก่อนสร้างใหม่ ข้อมูลในตารางเหล่านั้นหายทั้งหมด ใช้กับฐานข้อมูลที่มีเพียงข้อมูล seed เท่านั้น
 
 โหมด Supabase รองรับเรื่องแจ้งปัญหาแล้ว รูปเก็บใน bucket `report-images` และ FastAPI เป็นผู้อ่านส่งให้ admin เท่านั้น SQL และการเรียก supabase-py จริงยังไม่เคยรันกับ Supabase project จริง

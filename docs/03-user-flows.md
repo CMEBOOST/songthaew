@@ -128,7 +128,7 @@ Backend ตรวจข้อความ ชนิดรูปจากเน�
 - ไม่ต้องเข้าสู่ระบบ
 - เกิน rate limit (5 ครั้งต่อ IP ใน 10 นาที นับทุกการส่ง รวมถึงที่ถูกปฏิเสธ) ตอบ 429
 - รูปเกิน 5 MB หรือคำขอรวมเกิน 16 MB ตอบ 413
-- โหมด Supabase ก็ใช้ได้เช่นกัน รูปเก็บใน bucket private `report-images`
+- โหมด Supabase ก็ใช้ได้เช่นกัน รูปเก็บใน bucket private `report-images` (โหมดนี้ทดสอบกับ fake client เท่านั้น ยังไม่เคยทดสอบกับ Supabase project จริง)
 - Backend ตัด `route_id` ที่ 100 ตัวอักษร และ `page` ที่ 200 ตัวอักษร
 - Backend เก็บ user agent (ตัดที่ 200 ตัวอักษร) แต่ไม่ส่งกลับ API ส่งเพียง label อุปกรณ์ (iPhone/Android/คอมพิวเตอร์)
 

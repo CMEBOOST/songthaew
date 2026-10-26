@@ -8,3 +8,4 @@
 **Warning:** `001_schema.sql` drops the existing tables (`routes`, `vehicles`,
 `drivers`, `trips`, `vehicle_locations` and the new ones) before recreating
 them. All data in them is lost; only run it on a database holding seed data.
+Re-running the migration does not delete objects already in the `report-images` bucket.

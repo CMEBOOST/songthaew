@@ -86,7 +86,7 @@ FastAPI ให้บริการ:
 
 ข้อมูลในโหมด JSON แยกเป็น 2 ไฟล์ใน `backend/data/`: [seed.json](../backend/data/seed.json) คือข้อมูลตั้งต้นที่ commit ไว้และไม่ถูกแก้ตอนรัน ส่วน `runtime.json` คือไฟล์ที่ Backend อ่านและเขียนจริง ถูกสร้างจาก seed ตอนอ่านครั้งแรกถ้ายังไม่มี และอยู่ใน `.gitignore` (ลบทิ้งเพื่อรีเซ็ตข้อมูล Demo) ข้อมูลประกอบด้วย:
 
-- `routes`: รายละเอียดสายและชื่อไฟล์ GeoJSON
+- `routes`: รายละเอียดสายและชื่อไฟล์ GeoJSON (โหมด JSON); โหมด Supabase เก็บ GeoJSON ไว้ในตาราง `route_paths` แทน
 - `vehicles`: รถ ทิศทาง สถานะ พิกัด และเวลาส่งล่าสุด
 - `drivers`: บัญชีคนขับและรถประจำตัว รวมบัญชี `admin` (field `role`; ในโหมด Supabase คือตาราง `accounts`)
 - `reports`: เรื่องที่ผู้ใช้แจ้ง
@@ -97,7 +97,7 @@ FastAPI ให้บริการ:
 
 - ถ้ามี `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จะอ่าน routes/route_paths/vehicles/accounts จาก Supabase และเขียนสถานะรถกลับ Supabase
 - การสมัครคนขับเก็บ PIN เป็น bcrypt hash ใน `accounts.pin_hash` ส่วนข้อมูล JSON เก่าที่ยังมี `pin` รองรับเพื่อการ fallback ชั่วคราว
-- เมื่อรถเริ่มวิ่ง ระบบจะสร้าง `trips` แบบ running เพียงหนึ่งรายการต่อรถและคนขับ; ทุกพิกัด GPS จะถูกบันทึกใน `vehicle_locations` และการหยุดรถจะปิด trip
+- เมื่อรถเริ่มวิ่ง ระบบจะสร้าง `trips` แบบ running เพียงหนึ่งรายการต่อรถ; ทุกพิกัด GPS จะถูกบันทึกใน `vehicle_locations` และการหยุดรถจะปิด trip
 - ถ้ายังไม่มี environment จะ fallback ไป `runtime.json` (สร้างจาก `seed.json`) เพื่อให้ Demo เดิมยังทำงานได้
 - Service Role Key ใช้เฉพาะ Backend และห้ามนำไปไว้ใน Frontend
 
