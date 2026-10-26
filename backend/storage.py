@@ -6,12 +6,14 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import HTTPException
 
 from backend.geometry import route_geojson_path
@@ -29,6 +31,8 @@ REPORT_IMAGE_BUCKET = "report-images"
 REPORT_ID_PATTERN = re.compile(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 REPLACE_ATTEMPTS = 5
 REPLACE_RETRY_DELAY = 0.015
+READ_ATTEMPTS = 8
+READ_RETRY_DELAY = 0.02
 
 
 class StorageConflict(Exception):
@@ -51,9 +55,39 @@ def exact_ilike(value: str) -> str | None:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def http1_copy(session: httpx.Client) -> httpx.Client:
+    """A client for the same endpoint with the same headers and timeout, but plain HTTP/1.1.
+
+    supabase-py talks HTTP/2 over one shared connection. When several request threads use it at once the connection
+    breaks on Windows (httpx.ReadError WinError 10035), which showed up as random HTTP 500 on every page refresh.
+    """
+    return httpx.Client(
+        base_url=session.base_url,
+        headers=session.headers,
+        timeout=session.timeout,
+        http2=False,
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+    )
+
+
+def use_http1(client: Any) -> None:
+    """Replace the HTTP/2 sessions inside a supabase client; leaves the client untouched if its internals differ."""
+    try:
+        targets = ((client.postgrest, ("session",)), (client.storage, ("session", "_client")))
+        for owner, names in targets:
+            for name in names:
+                current = getattr(owner, name, None)
+                if isinstance(current, httpx.Client):
+                    setattr(owner, name, http1_copy(current))
+    except Exception:
+        logger.warning("Could not switch the Supabase client to HTTP/1.1; concurrent requests may fail", exc_info=True)
+
+
 class Storage:
     def __init__(self, data_file: Path, seed_file: Path | None = None, uploads_dir: Path | None = None, client: Client | None = None) -> None:
         self.data_file = data_file
+        # Requests run in a thread pool; on Windows a read that overlaps the file swap of a write fails, so one lock covers both.
+        self._file_lock = threading.RLock()
         self.seed_file = seed_file
         self.uploads_dir = uploads_dir if uploads_dir is not None else data_file.parent / "uploads"
         self.client: Client | None = client if client is not None else self._create_client()
@@ -71,7 +105,9 @@ class Storage:
             raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set together")
         if create_client is None:
             raise RuntimeError("Install the supabase package to enable Supabase storage")
-        return create_client(url, key)
+        client = create_client(url, key)
+        use_http1(client)
+        return client
 
     def read(self) -> dict[str, Any]:
         if self.client is None:
@@ -609,17 +645,28 @@ class Storage:
             return None
 
     def _read_json(self) -> dict[str, Any]:
-        if not self.data_file.exists() and self.seed_file is not None and self.seed_file.exists():
-            self.data_file.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(self.seed_file, self.data_file)
-        if not self.data_file.exists():
-            raise HTTPException(status_code=500, detail="Backend data file is missing")
-        try:
-            return json.loads(self.data_file.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as error:
-            raise HTTPException(status_code=500, detail="Backend data file is invalid") from error
+        with self._file_lock:
+            if not self.data_file.exists() and self.seed_file is not None and self.seed_file.exists():
+                self.data_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.seed_file, self.data_file)
+            if not self.data_file.exists():
+                raise HTTPException(status_code=500, detail="Backend data file is missing")
+            for attempt in range(READ_ATTEMPTS):
+                try:
+                    return json.loads(self.data_file.read_text(encoding="utf-8"))
+                except json.JSONDecodeError as error:
+                    raise HTTPException(status_code=500, detail="Backend data file is invalid") from error
+                except (PermissionError, FileNotFoundError):
+                    # Another program (or a second backend process) is swapping the file right now.
+                    if attempt < READ_ATTEMPTS - 1:
+                        time.sleep(READ_RETRY_DELAY)
+            raise HTTPException(status_code=503, detail="Backend data file is busy, try again")
 
     def _write_json(self, data: dict[str, Any]) -> None:
+        with self._file_lock:
+            self._write_json_locked(data)
+
+    def _write_json_locked(self, data: dict[str, Any]) -> None:
         # Write a uniquely named temp file next to the target and swap it in, so readers never see a half-written file.
         content = json.dumps(data, ensure_ascii=False, indent=2)
         descriptor, temp_name = tempfile.mkstemp(dir=self.data_file.parent, prefix=self.data_file.name, suffix=".tmp")
