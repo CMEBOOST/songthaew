@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -19,6 +20,8 @@ except ImportError:  # Supabase remains optional until the migration is enabled.
     Client = Any  # type: ignore[assignment,misc]
     create_client = None
 
+logger = logging.getLogger(__name__)
+
 REPLACE_ATTEMPTS = 5
 REPLACE_RETRY_DELAY = 0.015
 
@@ -29,6 +32,11 @@ class StorageConflict(Exception):
 
 def is_unique_violation(error: Exception) -> bool:
     return getattr(error, "code", None) == "23505"
+
+
+def exact_ilike(value: str) -> str:
+    """Escape LIKE wildcards so ilike matches the whole value case-insensitively and nothing else."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class Storage:
@@ -58,7 +66,18 @@ class Storage:
             return self._read_json()
         routes = self.client.table("routes").select("id,name,label,color,origin_name,destination_name").execute().data or []
         vehicles = self.client.table("vehicles").select("*").execute().data or []
-        drivers = self.client.table("drivers").select("id,username,vehicle_id,status,created_at").execute().data or []
+        accounts = self.client.table("accounts").select("id,username,status,role").execute().data or []
+        owned = {row["account_id"]: row["id"] for row in vehicles if row.get("account_id")}
+        drivers = [
+            {
+                "id": account["id"],
+                "username": account["username"],
+                "vehicle_id": owned.get(account["id"]),
+                "status": account.get("status") or "active",
+                "role": account.get("role") or "driver",
+            }
+            for account in accounts
+        ]
         return {
             "routes": [self._route_from_row(route) for route in routes],
             "vehicles": [self._vehicle_from_row(vehicle) for vehicle in vehicles],
@@ -89,8 +108,19 @@ class Storage:
     def find_driver(self, username: str) -> dict[str, Any] | None:
         if self.client is None:
             return next((item for item in self._read_json()["drivers"] if item["username"].lower() == username.lower()), None)
-        result = self.client.table("drivers").select("*").ilike("username", username).limit(1).execute()
-        return result.data[0] if result.data else None
+        result = self.client.table("accounts").select("id,username,pin_hash,role,status").ilike("username", exact_ilike(username)).limit(1).execute()
+        if not result.data:
+            return None
+        account = result.data[0]
+        vehicle = self.client.table("vehicles").select("id").eq("account_id", account["id"]).limit(1).execute()
+        return {
+            "id": str(account["id"]),
+            "username": account["username"],
+            "pin_hash": account["pin_hash"],
+            "role": account.get("role") or "driver",
+            "status": account.get("status") or "active",
+            "vehicle_id": vehicle.data[0]["id"] if vehicle.data else None,
+        }
 
     def driver_exists(self, username: str) -> bool:
         return self.find_driver(username) is not None
@@ -98,8 +128,8 @@ class Storage:
     def vehicle_driver_exists(self, vehicle_id: str) -> bool:
         if self.client is None:
             return any((item.get("vehicle_id") or "").lower() == vehicle_id.lower() for item in self._read_json()["drivers"])
-        result = self.client.table("drivers").select("id").ilike("vehicle_id", vehicle_id).limit(1).execute()
-        return bool(result.data)
+        result = self.client.table("vehicles").select("id,account_id").ilike("id", exact_ilike(vehicle_id)).limit(1).execute()
+        return any(row.get("account_id") is not None for row in result.data or [])
 
     def ensure_seed_admin(self) -> None:
         """Copy seed admin accounts missing from the runtime data (JSON mode only); never overwrite."""
@@ -126,28 +156,103 @@ class Storage:
                     item.pop("pin", None)
             self._write_json(data)
             return
-        self.client.table("drivers").update({"pin_hash": pin_hash}).ilike("username", username).execute()
+        self.client.table("accounts").update({"pin_hash": pin_hash}).ilike("username", exact_ilike(username)).execute()
 
-    def insert_driver(self,driver: dict[str, Any]) -> dict[str, Any]:
-        if self.client is None:
-            data = self._read_json()
-            data["drivers"].append(driver)
-            self._write_json(data)
-            return driver
-        result = self.client.table("drivers").insert(driver).execute()
-        return result.data[0]
+    def create_driver_account(self, driver: dict[str, Any], vehicle: dict[str, Any] | None) -> dict[str, Any]:
+        """Create a driver account and claim its vehicle; on any conflict nothing created here remains.
 
-    def insert_vehicle(self, vehicle: dict[str, Any]) -> dict[str, Any]:
+        Raises StorageConflict("username") or StorageConflict("vehicle").
+        """
         if self.client is None:
-            data = self._read_json()
+            return self._create_driver_json(driver, vehicle)
+        created_vehicle = False
+        if vehicle is not None:
+            try:
+                self.client.table("vehicles").insert(self._vehicle_to_row(vehicle) | {
+                    "id": vehicle["id"],
+                    "route_id": vehicle["route_id"],
+                }).execute()
+            except Exception as error:
+                if is_unique_violation(error):
+                    raise StorageConflict("vehicle") from error
+                raise
+            created_vehicle = True
+        account_id: str | None = None
+        try:
+            try:
+                inserted = self.client.table("accounts").insert({
+                    "username": driver["username"],
+                    "pin_hash": driver["pin_hash"],
+                }).execute()
+            except Exception as error:
+                if is_unique_violation(error):
+                    raise StorageConflict("username") from error
+                raise
+            account = inserted.data[0]
+            account_id = str(account["id"])
+            linked = self.client.table("vehicles").update({"account_id": account_id}).eq("id", driver["vehicle_id"]).is_("account_id", "null").execute()
+            if not linked.data:
+                raise StorageConflict("vehicle")
+        except Exception:
+            self._discard_registration(account_id, driver["vehicle_id"] if created_vehicle else None)
+            raise
+        return {
+            "id": account_id,
+            "username": account["username"],
+            "pin_hash": account["pin_hash"],
+            "vehicle_id": driver["vehicle_id"],
+            "role": account.get("role") or "driver",
+            "status": account.get("status") or "active",
+        }
+
+    def _discard_registration(self, account_id: str | None, vehicle_id: str | None) -> None:
+        """Best-effort cleanup of rows created by a registration that did not complete."""
+        assert self.client is not None
+        if account_id is not None:
+            try:
+                self.client.table("accounts").delete().eq("id", account_id).execute()
+            except Exception:
+                logger.exception("Could not remove account %s after a failed registration", account_id)
+        if vehicle_id is not None:
+            try:
+                self.client.table("vehicles").delete().eq("id", vehicle_id).execute()
+            except Exception:
+                logger.exception("Could not remove vehicle %s after a failed registration", vehicle_id)
+
+    def _create_driver_json(self, driver: dict[str, Any], vehicle: dict[str, Any] | None) -> dict[str, Any]:
+        data = self._read_json()
+        if any(item["username"].lower() == driver["username"].lower() for item in data["drivers"]):
+            raise StorageConflict("username")
+        if any((item.get("vehicle_id") or "").lower() == driver["vehicle_id"].lower() for item in data["drivers"]):
+            raise StorageConflict("vehicle")
+        created = {**driver, "id": f"driver-{driver['username']}", "role": "driver"}
+        if vehicle is not None:
             data["vehicles"].append(vehicle)
-            self._write_json(data)
-            return vehicle
-        result = self.client.table("vehicles").insert(self._vehicle_to_row(vehicle) | {
-            "id": vehicle["id"],
-            "route_id": vehicle["route_id"],
-        }).execute()
-        return self._vehicle_from_row(result.data[0])
+        data["drivers"].append(created)
+        self._write_json(data)
+        return created
+
+    def touch_login(self, username: str) -> None:
+        """Record the last successful login (Supabase only); a failure here must never break login."""
+        if self.client is None:
+            return
+        try:
+            self.client.table("accounts").update({"last_login_at": datetime.now(timezone.utc).isoformat()}).ilike("username", exact_ilike(username)).execute()
+        except Exception:
+            logger.warning("Could not record last login for %s", username, exc_info=True)
+
+    def ensure_admin_account(self, pin_hash: str) -> None:
+        """Create the admin account in Supabase when no admin exists; never overwrite (JSON mode: no-op)."""
+        if self.client is None:
+            return
+        if self.client.table("accounts").select("id").eq("role", "admin").limit(1).execute().data:
+            return
+        try:
+            self.client.table("accounts").insert({"username": "admin", "role": "admin", "pin_hash": pin_hash}).execute()
+        except Exception as error:
+            if not is_unique_violation(error):
+                raise
+            logger.error("Cannot create the admin account: the username 'admin' is already used by a non-admin account")
 
     def update_vehicle(self, vehicle: dict[str, Any]) -> None:
         if self.client is None:

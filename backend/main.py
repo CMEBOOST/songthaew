@@ -53,7 +53,7 @@ from backend.reports import (  # noqa: E402
     sniff_image_extension,
 )
 from backend.schemas import DriverLogin, DriverRegistration, LocationUpdate, VehicleStatusUpdate  # noqa: E402
-from backend.storage import Storage  # noqa: E402
+from backend.storage import Storage, StorageConflict  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -73,11 +73,12 @@ ADMIN_PIN_PATTERN = re.compile(r"^[0-9]{4,6}$")
 
 
 def configure_admin_account() -> None:
-    """Make sure the admin account exists and apply ADMIN_PIN (JSON mode only)."""
+    """Make sure the admin account exists and apply ADMIN_PIN."""
+    admin_pin = os.environ.get("ADMIN_PIN")
     if storage.using_supabase:
+        configure_supabase_admin(admin_pin)
         return
     storage.ensure_seed_admin()
-    admin_pin = os.environ.get("ADMIN_PIN")
     if admin_pin:
         if ADMIN_PIN_PATTERN.match(admin_pin):
             storage.set_account_pin_hash("admin", bcrypt.hashpw(admin_pin.encode(), bcrypt.gensalt()).decode())
@@ -87,6 +88,23 @@ def configure_admin_account() -> None:
     admin = storage.find_driver("admin")
     if admin is not None and admin.get("pin_hash") and bcrypt.checkpw(DEFAULT_ADMIN_PIN.encode(), admin["pin_hash"].encode()):
         logger.warning("The admin account still uses the default PIN %s; set ADMIN_PIN in backend/.env", DEFAULT_ADMIN_PIN)
+
+
+def configure_supabase_admin(admin_pin: str | None) -> None:
+    """Supabase has no default admin: one is created only from a valid ADMIN_PIN and never overwritten by ensure_admin_account."""
+    admin_exists = storage.find_driver("admin") is not None
+    if not admin_pin:
+        if not admin_exists:
+            logger.warning("No admin account exists; set ADMIN_PIN (4-6 digits) in backend/.env to create one")
+        return
+    if not ADMIN_PIN_PATTERN.match(admin_pin):
+        logger.error("ADMIN_PIN must be 4-6 digits; ignoring it and keeping the current admin PIN")
+        return
+    pin_hash = bcrypt.hashpw(admin_pin.encode(), bcrypt.gensalt()).decode()
+    if admin_exists:
+        storage.set_account_pin_hash("admin", pin_hash)
+    else:
+        storage.ensure_admin_account(pin_hash)
 
 
 @asynccontextmanager
@@ -270,8 +288,9 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
     if storage.vehicle_driver_exists(registration.vehicle_id):
         raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว")
     vehicle = next((item for item in data["vehicles"] if item["id"].lower() == registration.vehicle_id.lower()), None)
+    new_vehicle = None
     if vehicle is None:
-        vehicle = {
+        vehicle = new_vehicle = {
             "id": registration.vehicle_id,
             "route_id": registration.route_id,
             "direction": "outbound",
@@ -279,20 +298,20 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
             "location": None,
             "last_updated": None,
         }
-        storage.insert_vehicle(vehicle)
     elif vehicle["route_id"] != registration.route_id:
         raise HTTPException(status_code=409, detail="รหัสรถนี้มีอยู่แล้วในสายอื่น")
     driver = {
         "username": registration.username,
         "pin_hash": bcrypt.hashpw(registration.pin.encode(), bcrypt.gensalt()).decode(),
-        "vehicle_id": registration.vehicle_id,
+        # Supabase links by the stored vehicle id, so use its exact spelling; JSON keeps what was typed.
+        "vehicle_id": vehicle["id"] if storage.using_supabase else registration.vehicle_id,
         "status": "active",
     }
-    if not storage.using_supabase:
-        # The Supabase drivers table has no role column yet; login treats a missing role as driver.
-        driver["id"] = f"driver-{registration.username}"
-        driver["role"] = "driver"
-    created = storage.insert_driver(driver)
+    try:
+        created = storage.create_driver_account(driver, new_vehicle)
+    except StorageConflict as conflict:
+        message = "ชื่อผู้ใช้นี้ถูกใช้แล้ว" if str(conflict) == "username" else "รถคันนี้มีคนขับลงทะเบียนแล้ว"
+        raise HTTPException(status_code=409, detail=message) from conflict
     return {"driver_id": str(created["id"]), "vehicle_id": vehicle["id"], "route_id": route["id"]}
 
 
@@ -303,7 +322,7 @@ def driver_login(credentials: DriverLogin, request: Request) -> dict[str, Any]:
     reject_if_limited(max(login_failures_by_ip.retry_after(ip), login_failures_by_user.retry_after(username)))
     driver = storage.find_driver(credentials.username)
     valid_pin = False
-    if driver is not None:
+    if driver is not None and driver.get("status") != "inactive":
         if driver.get("pin_hash"):
             valid_pin = bcrypt.checkpw(credentials.pin.encode(), driver["pin_hash"].encode())
         else:
@@ -313,6 +332,7 @@ def driver_login(credentials: DriverLogin, request: Request) -> dict[str, Any]:
         login_failures_by_user.record(username)
         raise HTTPException(status_code=401, detail="Invalid driver credentials")
     login_failures_by_user.reset(username)
+    storage.touch_login(credentials.username)
     role = driver.get("role", "driver")
     vehicle_id = driver.get("vehicle_id")
     return {

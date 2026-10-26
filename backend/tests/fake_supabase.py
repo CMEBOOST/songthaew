@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -30,9 +31,12 @@ class FakeQuery:
         self.filters: list[Callable[[dict], bool]] = []
         self.ordering: tuple[str, bool] | None = None
         self.max_rows: int | None = None
+        self.columns: list[str] | None = None
 
     def select(self, columns: str = "*") -> "FakeQuery":
         self.action = "select"
+        names = [name.strip() for name in columns.split(",")]
+        self.columns = None if names == ["*"] else names
         return self
 
     def insert(self, rows: Any) -> "FakeQuery":
@@ -56,7 +60,19 @@ class FakeQuery:
         return self
 
     def ilike(self, column: str, pattern: str) -> "FakeQuery":
-        self.filters.append(lambda row: str(row.get(column) or "").lower() == str(pattern).lower())
+        # SQL LIKE semantics: % and _ are wildcards, backslash escapes the next character.
+        regex, chars = "", iter(str(pattern))
+        for char in chars:
+            if char == "\\":
+                regex += re.escape(next(chars, "\\"))
+            elif char == "%":
+                regex += ".*"
+            elif char == "_":
+                regex += "."
+            else:
+                regex += re.escape(char)
+        compiled = re.compile(regex, re.IGNORECASE | re.DOTALL)
+        self.filters.append(lambda row: compiled.fullmatch(str(row.get(column) or "")) is not None)
         return self
 
     def is_(self, column: str, value: str) -> "FakeQuery":
@@ -102,6 +118,8 @@ class FakeQuery:
                 result.sort(key=lambda row: (row.get(column) is None, row.get(column)), reverse=desc)
             if self.max_rows is not None:
                 result = result[: self.max_rows]
+            if self.columns is not None:
+                result = [{name: row.get(name) for name in self.columns} for row in result]
             return FakeResult(result)
         if self.action in ("insert", "upsert"):
             items = self.payload if isinstance(self.payload, list) else [self.payload]

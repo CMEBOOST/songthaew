@@ -163,28 +163,3 @@ def test_invalid_admin_pin_env_is_ignored_without_leaking(client, monkeypatch, c
     assert any(record.levelno == logging.ERROR for record in caplog.records)
     assert not any("12ab" in record.getMessage() for record in caplog.records)
     assert login(client, "admin", "9999").status_code == 200
-
-
-def test_supabase_registration_payload_has_no_role_column(client, monkeypatch):
-    captured = {}
-    monkeypatch.setattr(main.storage, "client", object())
-    monkeypatch.setattr(main.storage, "read", lambda: {
-        "routes": [{"id": "M"}],
-        "vehicles": [{"id": "Z-01", "route_id": "M"}],
-        "drivers": [],
-    })
-    monkeypatch.setattr(main.storage, "driver_exists", lambda username: False)
-    monkeypatch.setattr(main.storage, "vehicle_driver_exists", lambda vehicle_id: False)
-
-    def insert_driver(driver):
-        captured.update(driver)
-        return {**driver, "id": "uuid-1"}
-
-    monkeypatch.setattr(main.storage, "insert_driver", insert_driver)
-    response = client.post(
-        "/api/auth/driver/register",
-        json={"username": "sb_driver", "pin": "1234", "route_id": "M", "vehicle_id": "Z-01"},
-    )
-    assert response.status_code == 200
-    assert "role" not in captured
-    assert "id" not in captured
