@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import uuid
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,8 +17,9 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 import bcrypt  # noqa: E402
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect  # noqa: E402
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import Response  # noqa: E402
 
 from backend.auth import (  # noqa: E402
     JWT_ALGORITHM,
@@ -25,6 +27,7 @@ from backend.auth import (  # noqa: E402
     TOKEN_TTL,
     bearer,
     create_access_token,
+    require_admin,
     require_vehicle_driver,
 )
 from backend.geometry import ROUTES_DIR, detect_direction, distance_km, route_endpoints, route_geojson_path  # noqa: E402
@@ -35,8 +38,19 @@ from backend.ratelimit import (  # noqa: E402
     login_failures_by_user,
     registrations_by_ip,
     reject_if_limited,
+    reports_by_ip,
 )
 from backend.realtime import ConnectionManager  # noqa: E402
+from backend.reports import (  # noqa: E402
+    IMAGE_CONTENT_TYPES,
+    MAX_IMAGE_BYTES,
+    MAX_IMAGES,
+    MAX_MESSAGE_CHARS,
+    MAX_USER_AGENT_CHARS,
+    REPORTS_UNSUPPORTED_MESSAGE,
+    public_report,
+    sniff_image_extension,
+)
 from backend.schemas import DriverLogin, DriverRegistration, LocationUpdate, VehicleStatusUpdate  # noqa: E402
 from backend.storage import Storage  # noqa: E402
 
@@ -302,6 +316,89 @@ def driver_login(credentials: DriverLogin, request: Request) -> dict[str, Any]:
         "role": role,
         "expires_in": int(TOKEN_TTL.total_seconds()),
     }
+
+
+def require_reports_supported() -> None:
+    if not storage.reports_supported:
+        raise HTTPException(status_code=503, detail=REPORTS_UNSUPPORTED_MESSAGE)
+
+
+@app.post("/api/reports", status_code=201)
+async def submit_report(
+    request: Request,
+    message: str = Form(""),
+    route_id: str = Form(""),
+    page: str = Form(""),
+    images: list[UploadFile] = File(default=[]),
+) -> dict[str, str]:
+    require_reports_supported()
+    ip = client_ip(request)
+    reject_if_limited(reports_by_ip.retry_after(ip))
+    reports_by_ip.record(ip)
+    message = message.strip()
+    if not message:
+        raise HTTPException(status_code=422, detail="กรุณากรอกรายละเอียดปัญหา")
+    if len(message) > MAX_MESSAGE_CHARS:
+        raise HTTPException(status_code=422, detail=f"ข้อความยาวเกิน {MAX_MESSAGE_CHARS} ตัวอักษร")
+    images = [item for item in images if item.filename]
+    if len(images) > MAX_IMAGES:
+        raise HTTPException(status_code=422, detail=f"แนบรูปได้ไม่เกิน {MAX_IMAGES} รูป")
+    stored_images: list[tuple[str, bytes]] = []
+    for upload in images:
+        content = await upload.read(MAX_IMAGE_BYTES + 1)
+        if len(content) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="รูปแต่ละรูปต้องไม่เกิน 5 MB")
+        extension = sniff_image_extension(content)
+        if extension is None:
+            raise HTTPException(status_code=422, detail="ไฟล์ที่แนบต้องเป็นรูป JPEG, PNG หรือ WebP")
+        stored_images.append((extension, content))
+    report_id = uuid.uuid4().hex
+    storage.add_report(
+        {
+            "id": report_id,
+            "created_at": now(),
+            "message": message,
+            "status": "new",
+            "closed_at": None,
+            "route_id": route_id[:100],
+            "page": page[:200],
+            "user_agent": request.headers.get("user-agent", "")[:MAX_USER_AGENT_CHARS],
+        },
+        stored_images,
+    )
+    return {"id": report_id}
+
+
+@app.get("/api/reports")
+def list_reports(
+    status: Literal["new", "closed", "all"] = "all",
+    _admin: str = Depends(require_admin),
+) -> list[dict[str, Any]]:
+    require_reports_supported()
+    return [public_report(item) for item in storage.list_reports(status)]
+
+
+@app.post("/api/reports/{report_id}/close")
+def close_report(report_id: str, _admin: str = Depends(require_admin)) -> dict[str, Any]:
+    require_reports_supported()
+    report = storage.close_report(report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return public_report(report)
+
+
+@app.get("/api/reports/{report_id}/images/{index}")
+def report_image(report_id: str, index: int, _admin: str = Depends(require_admin)) -> Response:
+    require_reports_supported()
+    image = storage.report_image(report_id, index)
+    if image is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    extension, content = image
+    return Response(
+        content=content,
+        media_type=IMAGE_CONTENT_TYPES[extension],
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+    )
 
 
 @app.websocket("/ws")

@@ -186,6 +186,56 @@ class Storage:
                 "accuracy": location.get("accuracy"),
             }).execute()
 
+    @property
+    def reports_supported(self) -> bool:
+        return self.client is None
+
+    def add_report(self, report: dict[str, Any], images: list[tuple[str, bytes]]) -> None:
+        """Store a report (JSON mode only). Image files go to <uploads_dir>/<report id>/<index>.<ext>."""
+        report_dir = self.uploads_dir / report["id"]
+        stored = {**report, "images": [{"ext": extension} for extension, _ in images]}
+        try:
+            if images:
+                report_dir.mkdir(parents=True, exist_ok=True)
+                for index, (extension, content) in enumerate(images):
+                    (report_dir / f"{index}.{extension}").write_bytes(content)
+            data = self._read_json()
+            data.setdefault("reports", []).append(stored)
+            self._write_json(data)
+        except Exception:
+            shutil.rmtree(report_dir, ignore_errors=True)
+            raise
+
+    def list_reports(self, status: str = "all") -> list[dict[str, Any]]:
+        reports = self._read_json().get("reports", [])
+        selected = [item for item in reports if status == "all" or item["status"] == status]
+        return list(reversed(selected))
+
+    def get_report(self, report_id: str) -> dict[str, Any] | None:
+        return next((item for item in self._read_json().get("reports", []) if item["id"] == report_id), None)
+
+    def close_report(self, report_id: str) -> dict[str, Any] | None:
+        data = self._read_json()
+        report = next((item for item in data.get("reports", []) if item["id"] == report_id), None)
+        if report is None:
+            return None
+        if report["status"] != "closed":
+            report["status"] = "closed"
+            report["closed_at"] = datetime.now(timezone.utc).isoformat()
+            self._write_json(data)
+        return report
+
+    def report_image(self, report_id: str, index: int) -> tuple[str, bytes] | None:
+        # The id and index are checked against stored data first, so request values never reach the filesystem.
+        report = self.get_report(report_id)
+        if report is None or not 0 <= index < len(report.get("images", [])):
+            return None
+        extension = report["images"][index]["ext"]
+        try:
+            return extension, (self.uploads_dir / report["id"] / f"{index}.{extension}").read_bytes()
+        except OSError:
+            return None
+
     def _read_json(self) -> dict[str, Any]:
         if not self.data_file.exists() and self.seed_file is not None and self.seed_file.exists():
             self.data_file.parent.mkdir(parents=True, exist_ok=True)

@@ -10,3 +10,4 @@ __pycache__/
 backend/.env
 backend/.env.supabase
 backend/data/runtime.json
+backend/data/uploads/
