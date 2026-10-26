@@ -11,6 +11,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from backend.geometry import route_geojson_path
+
 try:
     from supabase import Client, create_client
 except ImportError:  # Supabase remains optional until the migration is enabled.
@@ -21,12 +23,20 @@ REPLACE_ATTEMPTS = 5
 REPLACE_RETRY_DELAY = 0.015
 
 
+class StorageConflict(Exception):
+    """A write conflicted with existing data (e.g. a duplicate username or vehicle)."""
+
+
+def is_unique_violation(error: Exception) -> bool:
+    return getattr(error, "code", None) == "23505"
+
+
 class Storage:
-    def __init__(self, data_file: Path, seed_file: Path | None = None, uploads_dir: Path | None = None) -> None:
+    def __init__(self, data_file: Path, seed_file: Path | None = None, uploads_dir: Path | None = None, client: Client | None = None) -> None:
         self.data_file = data_file
         self.seed_file = seed_file
         self.uploads_dir = uploads_dir if uploads_dir is not None else data_file.parent / "uploads"
-        self.client: Client | None = self._create_client()
+        self.client: Client | None = client if client is not None else self._create_client()
 
     @property
     def using_supabase(self) -> bool:
@@ -46,7 +56,7 @@ class Storage:
     def read(self) -> dict[str, Any]:
         if self.client is None:
             return self._read_json()
-        routes = self.client.table("routes").select("*").execute().data or []
+        routes = self.client.table("routes").select("id,name,label,color,origin_name,destination_name").execute().data or []
         vehicles = self.client.table("vehicles").select("*").execute().data or []
         drivers = self.client.table("drivers").select("id,username,vehicle_id,status,created_at").execute().data or []
         return {
@@ -61,6 +71,20 @@ class Storage:
             return
         for vehicle in data.get("vehicles", []):
             self.client.table("vehicles").update(self._vehicle_to_row(vehicle)).eq("id", vehicle["id"]).execute()
+
+    def route_geometry(self, route_id: str, direction: str) -> dict[str, Any] | None:
+        if self.client is not None:
+            result = self.client.table("route_paths").select("geojson").eq("route_id", route_id).eq("direction", direction).limit(1).execute()
+            return result.data[0]["geojson"] if result.data else None
+        route = next((item for item in self._read_json()["routes"] if item["id"] == route_id), None)
+        file_name = route.get(f"{direction}_file") if route else None
+        path = route_geojson_path(file_name) if file_name else None
+        if path is None:
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise HTTPException(status_code=500, detail=f"Route geometry is invalid for {route_id}") from error
 
     def find_driver(self, username: str) -> dict[str, Any] | None:
         if self.client is None:
@@ -179,7 +203,10 @@ class Storage:
                     vehicle["status"] = status
             self._write_json(data)
             return
-        self.client.table("vehicles").update({"status": status}).eq("id", vehicle_id).execute()
+        self.client.table("vehicles").update({
+            "status": status,
+            "status_changed_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("id", vehicle_id).execute()
 
     def record_location(self, vehicle_id: str, location: dict[str, Any], trip_id: str | None) -> None:
         if self.client is not None:
@@ -280,8 +307,8 @@ class Storage:
             "name": row["name"],
             "label": row["label"],
             "color": row["color"],
-            "outbound_file": row["outbound_file"],
-            "inbound_file": row.get("inbound_file"),
+            "origin_name": row.get("origin_name"),
+            "destination_name": row.get("destination_name"),
         }
 
     @staticmethod
@@ -299,17 +326,21 @@ class Storage:
             "direction": row["direction"],
             "status": row["status"],
             "location": location,
-            "last_updated": row.get("last_updated"),
+            "last_updated": row.get("last_seen_at"),
+            "status_changed_at": row.get("status_changed_at"),
         }
 
     @staticmethod
     def _vehicle_to_row(vehicle: dict[str, Any]) -> dict[str, Any]:
         location = vehicle.get("location") or {}
-        return {
+        row = {
             "direction": vehicle["direction"],
             "status": vehicle["status"],
             "current_latitude": location.get("latitude"),
             "current_longitude": location.get("longitude"),
             "current_accuracy": location.get("accuracy"),
-            "last_updated": vehicle.get("last_updated"),
+            "last_seen_at": vehicle.get("last_updated"),
         }
+        if "status_changed_at" in vehicle:
+            row["status_changed_at"] = vehicle["status_changed_at"]
+        return row

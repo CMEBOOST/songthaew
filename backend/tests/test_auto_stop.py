@@ -147,12 +147,13 @@ def test_set_vehicle_status_updates_one_row_in_supabase(tmp_path):
     storage = Storage(tmp_path / "data.json")
     storage.client = FakeQuery()
     storage.set_vehicle_status("M-01", "offline")
-    assert storage.client.calls == [
-        ("table", "vehicles"),
-        ("update", {"status": "offline"}),
-        ("eq", "id", "M-01"),
-        ("execute",),
-    ]
+    calls = storage.client.calls
+    assert calls[0] == ("table", "vehicles")
+    update = calls[1]
+    assert update[0] == "update"
+    assert update[1]["status"] == "offline"
+    assert update[1]["status_changed_at"]
+    assert calls[2:] == [("eq", "id", "M-01"), ("execute",)]
 
 
 def test_stop_vehicle_trips_closes_running_trips_for_any_driver(tmp_path):

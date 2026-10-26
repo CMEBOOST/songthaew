@@ -26,20 +26,30 @@ def route_geojson_path(file_name: str) -> Path | None:
     return path if path.is_file() else None
 
 
+def endpoints_from_geojson(geojson: dict[str, Any]) -> tuple[list[float], list[float]]:
+    coordinates = geojson.get("geometry", {}).get("coordinates") or geojson["features"][0]["geometry"]["coordinates"]
+    return [coordinates[0][1], coordinates[0][0]], [coordinates[-1][1], coordinates[-1][0]]
+
+
 def route_endpoints(route: dict[str, Any]) -> tuple[list[float], list[float]]:
     path = route_geojson_path(route["outbound_file"])
     try:
         if path is None:
             raise OSError("route geometry file not found")
         geojson = json.loads(path.read_text(encoding="utf-8"))
-        coordinates = geojson.get("geometry", {}).get("coordinates") or geojson["features"][0]["geometry"]["coordinates"]
-        return [coordinates[0][1], coordinates[0][0]], [coordinates[-1][1], coordinates[-1][0]]
+        return endpoints_from_geojson(geojson)
     except (KeyError, IndexError, OSError, json.JSONDecodeError) as error:
         raise HTTPException(status_code=500, detail=f"Route geometry is invalid for {route['id']}") from error
 
 
-def detect_direction(vehicle: dict[str, Any], route: dict[str, Any], latitude: float, longitude: float) -> str:
-    start, end = route_endpoints(route)
+def detect_direction(vehicle: dict[str, Any], route: dict[str, Any], latitude: float, longitude: float, geojson: dict[str, Any] | None = None) -> str:
+    if geojson is not None:
+        try:
+            start, end = endpoints_from_geojson(geojson)
+        except (KeyError, IndexError, TypeError, AttributeError) as error:
+            raise HTTPException(status_code=500, detail=f"Route geometry is invalid for {route['id']}") from error
+    else:
+        start, end = route_endpoints(route)
     distance_to_start = distance_km(latitude, longitude, start)
     distance_to_end = distance_km(latitude, longitude, end)
     current = vehicle.get("direction")

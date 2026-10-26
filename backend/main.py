@@ -162,6 +162,7 @@ async def sweep_expired_vehicles() -> list[str]:
         storage.set_vehicle_status(vehicle["id"], "offline")
         storage.stop_vehicle_trips(vehicle["id"])
         vehicle["status"] = "offline"
+        vehicle["status_changed_at"] = now()
         await manager.broadcast({"type": "vehicle.status_updated", "vehicle": public_vehicle(vehicle)})
         stopped.append(vehicle["id"])
     return stopped
@@ -196,14 +197,10 @@ def route_geometry(route_id: str, direction: Literal["outbound", "inbound"]) -> 
     route = next((item for item in read_data()["routes"] if item["id"] == route_id), None)
     if route is None:
         raise HTTPException(status_code=404, detail="Route not found")
-    file_name = route.get(f"{direction}_file")
-    path = route_geojson_path(file_name) if file_name else None
-    if path is None:
+    geometry = storage.route_geometry(route_id, direction)
+    if geometry is None:
         raise HTTPException(status_code=404, detail=f"Route has no {direction} geometry")
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise HTTPException(status_code=500, detail=f"Route geometry is invalid for {route_id}") from error
+    return geometry
 
 
 @app.get("/api/vehicles")
@@ -224,8 +221,12 @@ async def update_location(vehicle_id: str, update: LocationUpdate, driver_id: st
     route = next((item for item in data["routes"] if item["id"] == vehicle["route_id"]), None)
     if route is None:
         raise HTTPException(status_code=500, detail="Vehicle route is missing")
-    vehicle["direction"] = detect_direction(vehicle, route, update.latitude, update.longitude)
+    vehicle["direction"] = detect_direction(
+        vehicle, route, update.latitude, update.longitude, geojson=storage.route_geometry(route["id"], "outbound")
+    )
     vehicle["location"] = update.model_dump()
+    if vehicle["status"] != "running":
+        vehicle["status_changed_at"] = now()
     vehicle["status"] = "running"
     vehicle["last_updated"] = now()
     write_data(data)
@@ -242,6 +243,8 @@ async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate, dr
     vehicle = next((item for item in data["vehicles"] if item["id"] == vehicle_id), None)
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
+    if vehicle["status"] != update.status:
+        vehicle["status_changed_at"] = now()
     vehicle["status"] = update.status
     vehicle["last_updated"] = now()
     write_data(data)
