@@ -282,12 +282,13 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
     driver = {
         "username": registration.username,
         "pin_hash": bcrypt.hashpw(registration.pin.encode(), bcrypt.gensalt()).decode(),
-        "role": "driver",
         "vehicle_id": registration.vehicle_id,
         "status": "active",
     }
     if not storage.using_supabase:
+        # The Supabase drivers table has no role column yet; login treats a missing role as driver.
         driver["id"] = f"driver-{registration.username}"
+        driver["role"] = "driver"
     created = storage.insert_driver(driver)
     return {"driver_id": str(created["id"]), "vehicle_id": vehicle["id"], "route_id": route["id"]}
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,9 @@ try:
 except ImportError:  # Supabase remains optional until the migration is enabled.
     Client = Any  # type: ignore[assignment,misc]
     create_client = None
+
+REPLACE_ATTEMPTS = 5
+REPLACE_RETRY_DELAY = 0.015
 
 
 class Storage:
@@ -248,12 +253,22 @@ class Storage:
             raise HTTPException(status_code=500, detail="Backend data file is invalid") from error
 
     def _write_json(self, data: dict[str, Any]) -> None:
-        # Write a temp file next to the target and swap it in, so readers never see a half-written file.
+        # Write a uniquely named temp file next to the target and swap it in, so readers never see a half-written file.
         content = json.dumps(data, ensure_ascii=False, indent=2)
-        temp_file = self.data_file.with_name(self.data_file.name + ".tmp")
+        descriptor, temp_name = tempfile.mkstemp(dir=self.data_file.parent, prefix=self.data_file.name, suffix=".tmp")
+        temp_file = Path(temp_name)
         try:
-            temp_file.write_text(content, encoding="utf-8")
-            os.replace(temp_file, self.data_file)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(content)
+            # On Windows a reader holding the target open makes os.replace fail briefly, so retry.
+            for attempt in range(REPLACE_ATTEMPTS):
+                try:
+                    os.replace(temp_file, self.data_file)
+                    break
+                except PermissionError:
+                    if attempt == REPLACE_ATTEMPTS - 1:
+                        raise
+                    time.sleep(REPLACE_RETRY_DELAY)
         except BaseException:
             temp_file.unlink(missing_ok=True)
             raise

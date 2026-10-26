@@ -1,3 +1,4 @@
+import os
 import json
 
 import pytest
@@ -100,3 +101,59 @@ def test_json_write_failure_after_temp_created_cleans_up(tmp_path, monkeypatch):
         storage._write_json({"ok": 2})
     assert storage.data_file.read_text(encoding="utf-8") == '{"ok": 1}'
     assert [p.name for p in tmp_path.iterdir()] == ["data.json"]
+
+
+def test_json_write_retries_permission_error_then_succeeds(tmp_path, monkeypatch):
+    storage = Storage(tmp_path / "data.json")
+    storage.data_file.write_text('{"ok": 1}', encoding="utf-8")
+    real_replace = os.replace
+    calls = []
+
+    def flaky(src, dst):
+        calls.append(src)
+        if len(calls) == 1:
+            raise PermissionError("file in use")
+        real_replace(src, dst)
+
+    monkeypatch.setattr("backend.storage.os.replace", flaky)
+    storage._write_json({"ok": 2})
+    assert len(calls) == 2
+    assert json.loads(storage.data_file.read_text(encoding="utf-8")) == {"ok": 2}
+    assert [p.name for p in tmp_path.iterdir()] == ["data.json"]
+
+
+def test_json_write_persistent_permission_error_raises_and_cleans_up(tmp_path, monkeypatch):
+    storage = Storage(tmp_path / "data.json")
+    storage.data_file.write_text('{"ok": 1}', encoding="utf-8")
+
+    def locked(src, dst):
+        raise PermissionError("file in use")
+
+    monkeypatch.setattr("backend.storage.os.replace", locked)
+    with pytest.raises(PermissionError):
+        storage._write_json({"ok": 2})
+    assert storage.data_file.read_text(encoding="utf-8") == '{"ok": 1}'
+    assert [p.name for p in tmp_path.iterdir()] == ["data.json"]
+
+
+def test_consecutive_json_writes_leave_no_temp_files(tmp_path):
+    storage = Storage(tmp_path / "data.json")
+    storage._write_json({"n": 1})
+    storage._write_json({"n": 2})
+    assert json.loads(storage.data_file.read_text(encoding="utf-8")) == {"n": 2}
+    assert [p.name for p in tmp_path.iterdir()] == ["data.json"]
+
+
+def test_json_write_uses_unique_temp_names(tmp_path, monkeypatch):
+    storage = Storage(tmp_path / "data.json")
+    seen = []
+    real_replace = os.replace
+
+    def spy(src, dst):
+        seen.append(str(src))
+        real_replace(src, dst)
+
+    monkeypatch.setattr("backend.storage.os.replace", spy)
+    storage._write_json({"n": 1})
+    storage._write_json({"n": 2})
+    assert len(set(seen)) == 2
