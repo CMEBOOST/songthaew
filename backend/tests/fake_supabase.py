@@ -203,6 +203,14 @@ class FakeStorage:
         return FakeBucket(self.buckets.setdefault(bucket, {}))
 
 
+class FakeRpc:
+    def __init__(self, run: Callable[[], Any]) -> None:
+        self.run = run
+
+    def execute(self) -> FakeResult:
+        return FakeResult(self.run())
+
+
 class FakeSupabase:
     def __init__(
         self,
@@ -215,3 +223,28 @@ class FakeSupabase:
 
     def table(self, name: str) -> FakeQuery:
         return FakeQuery(self, name)
+
+    def rpc(self, name: str, params: dict) -> FakeRpc:
+        if name == "record_visit":
+            return FakeRpc(lambda: self._record_visit(params["p_day"], params["p_visitor"]))
+        if name == "visit_summary":
+            return FakeRpc(lambda: self._visit_summary(params["p_today"]))
+        raise FakeAPIError(f"function {name} not found", "404")
+
+    def _record_visit(self, day: str, visitor: str) -> None:
+        rows = self.tables.setdefault("daily_visitors", [])
+        existing = next((r for r in rows if r["day"] == day and r["visitor_id"] == visitor), None)
+        if existing is not None:
+            existing["visits"] += 1
+        else:
+            rows.append({"day": day, "visitor_id": visitor, "visits": 1,
+                         "first_seen": datetime.now(timezone.utc).isoformat()})
+        return None
+
+    def _visit_summary(self, today: str) -> dict:
+        from backend.visits import summarize
+
+        days: dict[str, dict[str, int]] = {}
+        for row in self.tables.get("daily_visitors", []):
+            days.setdefault(row["day"], {})[row["visitor_id"]] = row["visits"]
+        return summarize(days, today)

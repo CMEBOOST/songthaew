@@ -84,3 +84,69 @@ def test_purge_handles_non_dict_day_values(storage):
     storage.data_file.write_text(json.dumps({"routes": [], "vehicles": [], "drivers": [], "visits": visits}), encoding="utf-8")
     assert storage.purge_old_visits("2026-10-20") == 1
     assert storage._read_json()["visits"] == {"2026-10-25": None}
+
+
+# --- Supabase mode (FakeSupabase) ---
+from fake_supabase import FakeAPIError, FakeSupabase
+
+
+@pytest.fixture
+def sb_storage(tmp_path):
+    client = FakeSupabase()
+    return Storage(tmp_path / "unused.json", client=client), client
+
+
+def test_supabase_record_visit_twice_one_row(sb_storage):
+    store, client = sb_storage
+    store.record_visit("2026-10-26", "v1")
+    store.record_visit("2026-10-26", "v1")
+    rows = client.tables["daily_visitors"]
+    assert len(rows) == 1 and rows[0]["visits"] == 2
+
+
+def test_supabase_summary_matches_json_mode(sb_storage, storage):
+    store, _ = sb_storage
+    for target in (store, storage):
+        target.record_visit("2026-10-26", "v1")
+        target.record_visit("2026-10-26", "v1")
+        target.record_visit("2026-10-26", "v2")
+        target.record_visit("2026-10-20", "v1")
+    assert store.visit_summary("2026-10-26") == storage.visit_summary("2026-10-26")
+
+
+def test_supabase_empty_summary_is_zero(sb_storage):
+    store, _ = sb_storage
+    summary = store.visit_summary("2026-10-26")
+    assert summary["last30"] == {"visitors": 0, "visits": 0}
+    assert len(summary["daily"]) == 14
+
+
+def test_supabase_summary_unwraps_list(sb_storage):
+    store, client = sb_storage
+    store.record_visit("2026-10-26", "v1")
+    original = client.rpc
+
+    def wrapped(name, params):
+        query = original(name, params)
+        real = query.execute
+        query.execute = lambda: type("R", (), {"data": [real().data]})()
+        return query
+
+    client.rpc = wrapped
+    assert store.visit_summary("2026-10-26")["today"] == {"visitors": 1, "visits": 1}
+
+
+def test_supabase_purge_old_visits(sb_storage):
+    store, client = sb_storage
+    store.record_visit("2026-10-18", "v1")
+    store.record_visit("2026-10-18", "v2")
+    store.record_visit("2026-10-26", "v1")
+    assert store.purge_old_visits("2026-10-20") == 2
+    assert [row["day"] for row in client.tables["daily_visitors"]] == ["2026-10-26"]
+    assert store.purge_old_visits("2026-10-20") == 0
+
+
+def test_fake_unknown_rpc_raises():
+    with pytest.raises(FakeAPIError) as info:
+        FakeSupabase().rpc("nope", {}).execute()
+    assert info.value.code == "404"

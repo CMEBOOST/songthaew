@@ -538,7 +538,8 @@ class Storage:
     def record_visit(self, day: str, visitor_id: str) -> None:
         """Count one visit for (Thai day, anonymous visitor id)."""
         if self.client is not None:
-            raise NotImplementedError
+            self.client.rpc("record_visit", {"p_day": day, "p_visitor": visitor_id}).execute()
+            return
         with self._file_lock:  # hold across read-modify-write so concurrent requests do not lose counts
             data = self._read_json()
             if not isinstance(data.get("visits"), dict):
@@ -553,13 +554,17 @@ class Storage:
 
     def visit_summary(self, today: str) -> dict[str, Any]:
         if self.client is not None:
-            raise NotImplementedError
+            data = self.client.rpc("visit_summary", {"p_today": today}).execute().data
+            if isinstance(data, list):
+                data = data[0] if data else None
+            return data if isinstance(data, dict) and data else summarize({}, today)
         return summarize(self._read_json().get("visits", {}), today)
 
     def purge_old_visits(self, before_day: str) -> int:
         """Drop visit counts for days before `before_day`; returns the number of (day, visitor) entries removed."""
         if self.client is not None:
-            raise NotImplementedError
+            deleted = self.client.table("daily_visitors").delete().lt("day", before_day).execute().data
+            return len(deleted or [])
         with self._file_lock:
             data = self._read_json()
             visits = data.get("visits")
