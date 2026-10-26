@@ -46,6 +46,7 @@ login_failures_by_user = AttemptLimiter(limit=5, window_seconds=300)
 login_failures_by_ip = AttemptLimiter(limit=20, window_seconds=300)
 registrations_by_ip = AttemptLimiter(limit=10, window_seconds=600)
 reports_by_ip = AttemptLimiter(limit=5, window_seconds=600)
+visits_by_ip = AttemptLimiter(limit=600, window_seconds=3600)
 
 
 def client_ip(request: Request) -> str:

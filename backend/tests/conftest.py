@@ -30,7 +30,7 @@ def client(tmp_path, monkeypatch):
     tmp_file = tmp_path / "data.json"
     shutil.copyfile(SEED_DATA, tmp_file)
     monkeypatch.setattr(main, "storage", Storage(tmp_file))
-    for limiter in (main.login_failures_by_user, main.login_failures_by_ip, main.registrations_by_ip, main.reports_by_ip):
+    for limiter in (main.login_failures_by_user, main.login_failures_by_ip, main.registrations_by_ip, main.reports_by_ip, main.visits_by_ip):
         limiter.hits.clear()
     return TestClient(main.app)
 

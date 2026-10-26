@@ -181,21 +181,24 @@ def test_run_retention_uses_cutoffs_from_the_settings(monkeypatch):
     monkeypatch.setenv("REPORT_RETENTION_DAYS", "20")
     monkeypatch.setattr(main.storage, "purge_old_locations", purge_locations)
     monkeypatch.setattr(main.storage, "purge_closed_reports", purge_reports)
+    monkeypatch.setattr(main.storage, "purge_old_visits", lambda before: 0)
     result = asyncio.run(main.run_retention(now=NOW))
-    assert result == {"locations": 4, "reports": 2}
+    assert result == {"locations": 4, "reports": 2, "visits": 0}
     assert calls == {"locations": days_ago(10), "reports": days_ago(20)}
 
 
 def test_run_retention_skips_disabled_parts(monkeypatch):
     monkeypatch.setenv("LOCATION_RETENTION_DAYS", "0")
     monkeypatch.setenv("REPORT_RETENTION_DAYS", "0")
+    monkeypatch.setenv("VISIT_RETENTION_DAYS", "0")
 
     def fail(before):
         raise AssertionError("must not be called")
 
     monkeypatch.setattr(main.storage, "purge_old_locations", fail)
     monkeypatch.setattr(main.storage, "purge_closed_reports", fail)
-    assert asyncio.run(main.run_retention(now=NOW)) == {"locations": 0, "reports": 0}
+    monkeypatch.setattr(main.storage, "purge_old_visits", fail)
+    assert asyncio.run(main.run_retention(now=NOW)) == {"locations": 0, "reports": 0, "visits": 0}
 
 
 def test_a_failing_purge_does_not_stop_the_other_one(monkeypatch, caplog):
@@ -207,6 +210,7 @@ def test_a_failing_purge_does_not_stop_the_other_one(monkeypatch, caplog):
 
     monkeypatch.setattr(main.storage, "purge_old_locations", broken)
     monkeypatch.setattr(main.storage, "purge_closed_reports", lambda before: 3)
+    monkeypatch.setattr(main.storage, "purge_old_visits", lambda before: 0)
     with caplog.at_level(logging.ERROR, logger="uvicorn.error"):
-        assert asyncio.run(main.run_retention(now=NOW)) == {"locations": 0, "reports": 3}
+        assert asyncio.run(main.run_retention(now=NOW)) == {"locations": 0, "reports": 3, "visits": 0}
     assert any(r.levelno == logging.ERROR for r in caplog.records)

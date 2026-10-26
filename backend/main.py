@@ -41,6 +41,7 @@ from backend.ratelimit import (  # noqa: E402
     registrations_by_ip,
     reject_if_limited,
     reports_by_ip,
+    visits_by_ip,
 )
 from backend.realtime import ConnectionManager  # noqa: E402
 from backend.reports import (  # noqa: E402
@@ -53,7 +54,8 @@ from backend.reports import (  # noqa: E402
     sniff_image_extension,
     strip_image_metadata,
 )
-from backend.schemas import DriverLogin, DriverRegistration, LocationUpdate, VehicleStatusUpdate  # noqa: E402
+from backend.schemas import DriverLogin, DriverRegistration, LocationUpdate, VehicleStatusUpdate, VisitReport  # noqa: E402
+from backend.visits import is_bot, thai_day  # noqa: E402
 from backend.storage import Storage, StorageConflict  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -120,6 +122,7 @@ def configure_supabase_admin(admin_pin: str | None) -> None:
 
 DEFAULT_LOCATION_RETENTION_DAYS = 30
 DEFAULT_REPORT_RETENTION_DAYS = 90
+DEFAULT_VISIT_RETENTION_DAYS = 180
 RETENTION_INTERVAL_SECONDS = 6 * 60 * 60
 
 
@@ -145,6 +148,10 @@ def retention_settings() -> tuple[int, int]:
     )
 
 
+def visit_retention_days() -> int:
+    return retention_days("VISIT_RETENTION_DAYS", DEFAULT_VISIT_RETENTION_DAYS)
+
+
 async def run_retention(now: datetime | None = None) -> dict[str, int]:
     """Delete GPS history and closed reports (with images) older than the configured number of days."""
     now = now or datetime.now(timezone.utc)
@@ -158,8 +165,18 @@ async def run_retention(now: datetime | None = None) -> dict[str, int]:
             result[key] = await asyncio.to_thread(purge, (now - timedelta(days=days)).isoformat())
         except Exception:
             logger.exception("Retention cleanup of %s failed", key)
+    visit_days = visit_retention_days()
+    result["visits"] = 0
+    if visit_days > 0:
+        try:
+            result["visits"] = await asyncio.to_thread(storage.purge_old_visits, thai_day(now - timedelta(days=visit_days)))
+        except Exception:
+            logger.exception("Retention cleanup of visits failed")
     if any(result.values()):
-        logger.info("Retention cleanup removed %d location rows and %d closed reports", result["locations"], result["reports"])
+        logger.info(
+            "Retention cleanup removed %d location rows, %d closed reports and %d visit rows",
+            result["locations"], result["reports"], result["visits"],
+        )
     return result
 
 
@@ -454,6 +471,26 @@ async def submit_report(
         stored_images,
     )
     return {"id": report_id}
+
+
+@app.post("/api/visits", status_code=204)
+async def record_visit(body: VisitReport, request: Request) -> Response:
+    ip = client_ip(request)
+    reject_if_limited(visits_by_ip.retry_after(ip))
+    visits_by_ip.record(ip)
+    if is_bot(request.headers.get("user-agent")):
+        return Response(status_code=204)
+    try:
+        await asyncio.to_thread(storage.record_visit, thai_day(datetime.now(timezone.utc)), body.visitor_id.lower())
+    except Exception:
+        logger.exception("Recording a visit failed")
+        raise HTTPException(status_code=503, detail="Service unavailable")
+    return Response(status_code=204)
+
+
+@app.get("/api/admin/visits")
+async def admin_visits(_admin: str = Depends(require_admin)) -> dict[str, Any]:
+    return await asyncio.to_thread(storage.visit_summary, thai_day(datetime.now(timezone.utc)))
 
 
 @app.get("/api/reports")

@@ -23,3 +23,7 @@ class DriverRegistration(BaseModel):
 
 class VehicleStatusUpdate(BaseModel):
     status: str = Field(pattern="^(running|offline)$")
+
+
+class VisitReport(BaseModel):
+    visitor_id: str = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
