@@ -21,6 +21,18 @@ class FakeResult:
         self.data = data
 
 
+def reject_nul(value: Any) -> None:
+    """Postgres cannot store or compare a NUL byte in text; mimic its error."""
+    if isinstance(value, str) and "\x00" in value:
+        raise FakeAPIError("unsupported Unicode escape sequence", "22P05")
+    if isinstance(value, dict):
+        for item in value.values():
+            reject_nul(item)
+    if isinstance(value, list):
+        for item in value:
+            reject_nul(item)
+
+
 class FakeQuery:
     def __init__(self, client: "FakeSupabase", name: str) -> None:
         self.client = client
@@ -40,10 +52,12 @@ class FakeQuery:
         return self
 
     def insert(self, rows: Any) -> "FakeQuery":
+        reject_nul(rows)
         self.action, self.payload = "insert", rows
         return self
 
     def update(self, values: dict) -> "FakeQuery":
+        reject_nul(values)
         self.action, self.payload = "update", values
         return self
 
@@ -56,10 +70,12 @@ class FakeQuery:
         return self
 
     def eq(self, column: str, value: Any) -> "FakeQuery":
+        reject_nul(value)
         self.filters.append(lambda row: row.get(column) == value)
         return self
 
     def ilike(self, column: str, pattern: str) -> "FakeQuery":
+        reject_nul(pattern)
         # SQL LIKE semantics: % and _ are wildcards, backslash escapes the next character.
         regex, chars = "", iter(str(pattern))
         for char in chars:

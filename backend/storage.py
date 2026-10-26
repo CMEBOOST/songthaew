@@ -42,9 +42,10 @@ def exact_ilike(value: str) -> str | None:
     """Escape LIKE wildcards so ilike matches the whole value case-insensitively and nothing else.
 
     PostgREST reads '*' in a like/ilike value as '%' and offers no escape for it, so a value
-    containing '*' cannot be matched exactly: None tells the caller to treat it as matching nothing.
+    containing '*' cannot be matched exactly, and Postgres rejects a NUL byte outright:
+    None tells the caller to treat it as matching nothing.
     """
-    if "*" in value:
+    if "*" in value or "\x00" in value:
         return None
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -395,7 +396,7 @@ class Storage:
             route_id = route_id if known.data else None
         bucket = self.client.storage.from_(REPORT_IMAGE_BUCKET)
         uploaded: list[str] = []
-        inserted = False
+        row_attempted = False
         try:
             image_rows = []
             for index, (extension, content) in enumerate(images):
@@ -404,7 +405,7 @@ class Storage:
                 bucket.upload(path, content, {"content-type": content_type})
                 uploaded.append(path)
                 image_rows.append({"report_id": report_id, "position": index, "storage_path": path, "content_type": content_type})
-            inserted = True
+            row_attempted = True
             self.client.table("reports").insert({
                 "id": report_id,
                 "created_at": report["created_at"],
@@ -418,7 +419,7 @@ class Storage:
             if image_rows:
                 self.client.table("report_images").insert(image_rows).execute()
         except Exception:
-            if inserted:
+            if row_attempted:
                 self._best_effort(lambda: self.client.table("reports").delete().eq("id", report_id).execute())
             if uploaded:
                 self._best_effort(lambda: bucket.remove(uploaded))
@@ -466,7 +467,7 @@ class Storage:
             if status != "all":
                 query = query.eq("status", status)
             return self._reports_from_rows(query.order("created_at", desc=True).execute().data or [])
-        reports =self._read_json().get("reports", [])
+        reports = self._read_json().get("reports", [])
         selected = [item for item in reports if status == "all" or item["status"] == status]
         return list(reversed(selected))
 
@@ -492,7 +493,7 @@ class Storage:
                 }).eq("id", report["id"]).eq("status", "new").execute()
                 report = self.get_report(report["id"])
             return report
-        data =self._read_json()
+        data = self._read_json()
         report = next((item for item in data.get("reports", []) if item["id"] == report_id), None)
         if report is None:
             return None

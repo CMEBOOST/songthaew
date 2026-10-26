@@ -17,7 +17,7 @@ class DriverLogin(BaseModel):
 class DriverRegistration(BaseModel):
     username: str = Field(min_length=3, max_length=30, pattern="^[A-Za-z0-9_.-]+$")
     pin: str = Field(min_length=4, max_length=6, pattern="^[0-9]+$")
-    vehicle_id: str = Field(min_length=1, max_length=30)
+    vehicle_id: str = Field(min_length=1, max_length=30, pattern=r"^[^\x00-\x1f\x7f]+$")
     route_id: str
 
 

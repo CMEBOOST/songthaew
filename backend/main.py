@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import re
@@ -31,7 +30,7 @@ from backend.auth import (  # noqa: E402
     require_vehicle_driver,
 )
 from backend.bodylimit import ReportBodyLimit  # noqa: E402
-from backend.geometry import ROUTES_DIR, detect_direction, distance_km, route_endpoints, route_geojson_path  # noqa: E402
+from backend.geometry import detect_direction, route_endpoints  # noqa: E402
 from backend.ratelimit import (  # noqa: E402
     AttemptLimiter,
     client_ip,
@@ -254,7 +253,7 @@ async def update_location(vehicle_id: str, update: LocationUpdate, driver_id: st
         vehicle["status_changed_at"] = now()
     vehicle["status"] = "running"
     vehicle["last_updated"] = now()
-    write_data(data)
+    storage.update_vehicle(vehicle)
     trip_id = storage.start_trip(vehicle_id, driver_id)
     storage.record_location(vehicle_id, update.model_dump(), trip_id)
     message = {"type": "vehicle.location_updated", "vehicle": public_vehicle(vehicle)}
@@ -272,7 +271,7 @@ async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate, dr
         vehicle["status_changed_at"] = now()
     vehicle["status"] = update.status
     vehicle["last_updated"] = now()
-    write_data(data)
+    storage.update_vehicle(vehicle)
     if update.status == "running":
         storage.start_trip(vehicle_id, driver_id)
     else:
@@ -363,7 +362,9 @@ async def submit_report(
     ip = client_ip(request)
     reject_if_limited(reports_by_ip.retry_after(ip))
     reports_by_ip.record(ip)
-    message = message.strip()
+    message = message.replace("\x00", "").strip()
+    route_id = route_id.replace("\x00", "")
+    page = page.replace("\x00", "")
     if not message:
         raise HTTPException(status_code=422, detail="กรุณากรอกรายละเอียดปัญหา")
     if len(message) > MAX_MESSAGE_CHARS:

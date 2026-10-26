@@ -351,3 +351,12 @@ def test_inactive_logins_are_recorded_as_failures(sb, supabase_storage):
     seed_driver(supabase_storage, status="inactive")
     statuses = [login(sb, "driver", "1234").status_code for _ in range(6)]
     assert statuses == [401] * 5 + [429]
+
+
+def test_login_with_nul_username_is_401_not_500(sb):
+    assert login(sb, "dri\x00ver", "1234").status_code == 401
+
+
+def test_registration_rejects_control_characters_in_vehicle_id(sb):
+    assert register(sb, vehicle_id="Z\x00-01").status_code == 422
+    assert register(sb, username="okdriver", vehicle_id="7-02").status_code == 200

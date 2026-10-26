@@ -179,3 +179,12 @@ def test_report_ids_are_32_hex(api, storage):
 def test_malformed_report_id_is_404_not_500(api, bad_id):
     assert api.post(f"/api/reports/{bad_id}/close", headers=ADMIN).status_code == 404
     assert api.get(f"/api/reports/{bad_id}/images/0", headers=ADMIN).status_code == 404
+
+
+def test_nul_bytes_in_report_fields_are_stripped(api, storage):
+    report_id = submit(api, message="รถ\x00เสีย", page="/a\x00b", route_id="M\x00")
+    row = storage.client.tables["reports"][0]
+    assert row["id"] == report_id
+    assert row["message"] == "รถเสีย"
+    assert row["page"] == "/ab"
+    assert row["route_id"] == "M"

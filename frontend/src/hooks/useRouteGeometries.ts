@@ -15,7 +15,7 @@ export function useRouteGeometries(routes: RouteData[]) {
         return coordinates.map(([lon, lat]: [number, number]) => [lat, lon] as Point)
       }
       const outbound = await load('outbound')
-      const inbound = route.inbound_file ? await load('inbound') : []
+      const inbound = route.inbound_file === null ? [] : await load('inbound')
       return [route.id, { outbound, inbound }] as const
     })).then(entries => {
       if (!cancelled) setGeometries(Object.fromEntries(entries))
