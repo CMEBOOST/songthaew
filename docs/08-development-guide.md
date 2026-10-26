@@ -25,8 +25,9 @@ npm run dev
 หน้าเว็บ:
 
 - Passenger: `http://127.0.0.1:5173/`
-- Driver: `http://127.0.0.1:5173/driver`
-- Admin: `http://127.0.0.1:5173/admin`
+- Login: `http://127.0.0.1:5173/login`
+- Driver: `http://127.0.0.1:5173/driver` (ต้องล็อกอินก่อน)
+- Admin: `http://127.0.0.1:5173/admin` (ต้องล็อกอินด้วยบัญชี admin)
 
 ## ทดสอบอัตโนมัติ
 
@@ -35,6 +36,31 @@ npm run dev
 ```powershell
 py -m pip install -r backend\requirements-dev.txt
 py -m pytest -q
+```
+
+ชุดทดสอบครอบคลุม login ตาม role, ฟีเจอร์แจ้งปัญหา (รวม 503 ในโหมด Supabase และ 413 ของ body ใหญ่) และ rate limit โดยไม่ได้ทดสอบกับ Supabase จริง
+
+## บัญชี dev และ ADMIN_PIN
+
+- บัญชี admin ใน seed คือ `admin` / `9999` (เก็บเป็น bcrypt hash ใน repo, **ใช้เฉพาะตอนพัฒนา**) ล็อกอินที่ `/login`
+- ตั้ง `ADMIN_PIN` (ตัวเลข 4-6 หลัก) ใน `backend/.env` เพื่อเปลี่ยน PIN ของ admin ตอน Backend เริ่มทำงาน ถ้ายังใช้ 9999 อยู่ Backend จะบันทึก warning ใน log
+- บัญชีคนขับ Demo คือ `driver` / `1234`
+- โหมด Supabase ยังไม่มีบัญชี admin
+
+## ลองฟีเจอร์แจ้งปัญหาตั้งแต่ต้นจนจบ
+
+1. เริ่ม Backend และ React ตามด้านบน (โหมด JSON)
+2. เปิด `/` กด "⚑ แจ้งปัญหา" พิมพ์ข้อความ แนบรูป 1-3 รูป แล้วส่ง
+3. เปิด `/login` ล็อกอิน `admin` / `9999` ระบบพาไป `/admin`
+4. สลับไปแท็บ "เรื่องที่ผู้ใช้แจ้ง" ตรวจข้อความ รูป แล้วกด "ปิดเรื่อง"
+5. รีเซ็ต: หยุด Backend แล้วลบ `backend/data/runtime.json` และโฟลเดอร์ `backend/data/uploads/`
+
+## รันหลัง reverse proxy
+
+Rate limit ใช้ IP ของ client ถ้า deploy หลัง reverse proxy ให้รัน uvicorn ด้วย `--proxy-headers --forwarded-allow-ips` ระบุ IP ของ proxy ที่เชื่อถือได้ ไม่เช่นนั้นทุกคำขอจะดูเป็น IP เดียวกัน:
+
+```powershell
+py -m uvicorn backend.main:app --port 8001 --proxy-headers --forwarded-allow-ips 10.0.0.5
 ```
 
 ## Build
@@ -82,6 +108,9 @@ npm run build
 
 ## Checklist ทดสอบ Admin
 
+- [ ] เปิด `/admin` โดยไม่ล็อกอินแล้วเด้งไป `/login`
+- [ ] Login `admin` แล้วไป `/admin`
+- [ ] แท็บ "เรื่องที่ผู้ใช้แจ้ง" แสดงเรื่องใหม่และปิดเรื่องได้
 - [ ] จำนวนสาย/รถถูกต้อง
 - [ ] แสดงสถานะภาษาไทย
 - [ ] รับ WebSocket update

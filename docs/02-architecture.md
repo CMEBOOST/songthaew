@@ -17,10 +17,10 @@ Admin React ──────────────────────�
 
 - `frontend/src/main.tsx` เป็น entry point
 - `frontend/src/App.tsx` เป็น Router เท่านั้น
-- `frontend/src/pages/` หน้า `UserPage.tsx`, `DriverPage.tsx`, `AdminPage.tsx`
-- `frontend/src/components/` `map.tsx` (องค์ประกอบแผนที่) และ `SimplePage.tsx`
-- `frontend/src/hooks/` `useTransitData.ts` (โหลดข้อมูลรถ/สาย + WebSocket) และ `useRouteGeometries.ts` (โหลด GeoJSON จาก API)
-- `frontend/src/lib/` `api.ts`, `geo.ts`, `demoData.ts`, `mapIcons.ts`
+- `frontend/src/pages/` หน้า `UserPage.tsx`, `LoginPage.tsx`, `DriverPage.tsx`, `AdminPage.tsx`
+- `frontend/src/components/` `map.tsx` (องค์ประกอบแผนที่), `SimplePage.tsx`, `RequireRole.tsx` (เด้งไป `/login` ถ้าไม่มี session ที่ตรง role), `SessionNav.tsx` (ลิงก์ "เข้าสู่ระบบ" หรือลิงก์หน้าหลักของ role + ออกจากระบบ), `ReportDialog.tsx` (ฟอร์มแจ้งปัญหา) และ `ReportsPanel.tsx` (รายการเรื่องที่ผู้ใช้แจ้งในหน้า Admin)
+- `frontend/src/hooks/` `useTransitData.ts` (โหลดข้อมูลรถ/สาย + WebSocket), `useRouteGeometries.ts` (โหลด GeoJSON จาก API), `useLogout.ts` และ `useWakeLock.ts`
+- `frontend/src/lib/` `api.ts`, `geo.ts`, `demoData.ts`, `mapIcons.ts`, `session.ts` (session ใน `localStorage` คีย์ `songthaew.session` อายุ 12 ชั่วโมง และข้อความแจ้งเตือนใน `sessionStorage`) และ `reports.ts` (เรียก API แจ้งปัญหา)
 - `frontend/src/types.ts` ชนิดข้อมูลร่วม
 - `frontend/src/App.css` เป็น style หลักของ React
 - URL ของ API อ่านจาก `VITE_API_URL` (ดู `frontend/.env.example`, ค่าเริ่มต้น `http://127.0.0.1:8001`)
@@ -30,9 +30,10 @@ Routes:
 
 | Route | หน้าที่ |
 |---|---|
-| `/` | หน้าผู้โดยสารและแผนที่ |
-| `/driver` | Login/Register และควบคุม GPS |
-| `/admin` | Monitor รถและสถานะ |
+| `/` | หน้าผู้โดยสารและแผนที่ (มีปุ่มแจ้งปัญหา) |
+| `/login` | Login/Register หน้าเดียวสำหรับทุก role |
+| `/driver` | ควบคุม GPS (ต้องมี session role `driver` ไม่งั้นเด้งไป `/login`) |
+| `/admin` | Monitor รถ และรายการเรื่องที่ผู้ใช้แจ้ง (ต้องมี session role `admin`) |
 
 Libraries:
 
@@ -53,12 +54,15 @@ Libraries:
 |---|---|
 | `main.py` | สร้างแอป FastAPI, CORS และ endpoint ทั้งหมด |
 | `schemas.py` | Pydantic models ของ request/response |
-| `auth.py` | สร้างและตรวจ JWT (อายุ 12 ชั่วโมง) |
-| `ratelimit.py` | จำกัดจำนวนครั้ง Login/ลงทะเบียน |
+| `auth.py` | สร้างและตรวจ JWT (อายุ 12 ชั่วโมง, มี role `driver`/`admin`) |
+| `ratelimit.py` | จำกัดจำนวนครั้ง Login/ลงทะเบียน/ส่งเรื่องแจ้งปัญหา |
+| `reports.py` | ค่าคงที่และฟังก์ชันของเรื่องแจ้งปัญหา (ตรวจชนิดรูปจากเนื้อไฟล์, label อุปกรณ์, รูปแบบที่ส่งให้ Admin) |
+| `bodylimit.py` | middleware ตัด `POST /api/reports` ที่ใหญ่เกิน `MAX_REQUEST_BYTES` (16 MB = 3 × 5 MB + 1 MB) ด้วย 413 ก่อน parser เก็บลงดิสก์ |
 | `geometry.py` | หาไฟล์ GeoJSON ของเส้นทางและตรวจทิศทางขาไป/ขากลับ |
 | `realtime.py` | จัดการ WebSocket และ broadcast |
 | `storage.py` | Supabase หรือ JSON (`data/runtime.json` สร้างจาก `data/seed.json`) |
 | `data/routes/` | GeoJSON เส้นทาง (แหล่งเดียว) |
+| `data/uploads/` | รูปแนบของเรื่องแจ้งปัญหา (สร้างตอนรัน, ไม่ commit) |
 | `tests/` | ชุดทดสอบ pytest |
 
 FastAPI ให้บริการ:
@@ -70,8 +74,12 @@ FastAPI ให้บริการ:
 | GET | `/api/vehicles` | รถและพิกัดล่าสุด |
 | POST | `/api/vehicles/{vehicle_id}/location` | รับ GPS |
 | POST | `/api/vehicles/{vehicle_id}/status` | เริ่ม/หยุดรถ |
-| POST | `/api/auth/driver` | Login คนขับ |
-| POST | `/api/auth/driver/register` | ลงทะเบียนคนขับ |
+| POST | `/api/auth/driver` | Login (username + PIN) ตอบ `access_token`, `role` (`driver` หรือ `admin`) และ `expires_in` (วินาที) |
+| POST | `/api/auth/driver/register` | ลงทะเบียนคนขับ (สร้างได้เฉพาะ role `driver`) |
+| POST | `/api/reports` | ผู้ใช้ส่งเรื่องแจ้งปัญหา (สาธารณะ, multipart: `message`, `route_id`, `page`, `images`) |
+| GET | `/api/reports?status=new\|closed\|all` | Admin: รายการเรื่องที่แจ้ง |
+| POST | `/api/reports/{id}/close` | Admin: ปิดเรื่อง |
+| GET | `/api/reports/{id}/images/{index}` | Admin: ดูรูปแนบ |
 | WS | `/ws` | Broadcast เหตุการณ์รถ |
 
 ## ข้อมูลปัจจุบัน
@@ -80,7 +88,10 @@ FastAPI ให้บริการ:
 
 - `routes`: รายละเอียดสายและชื่อไฟล์ GeoJSON
 - `vehicles`: รถ ทิศทาง สถานะ พิกัด และเวลาส่งล่าสุด
-- `drivers`: บัญชีคนขับและรถประจำตัว
+- `drivers`: บัญชีคนขับและรถประจำตัว รวมบัญชี `admin` (field `role`)
+- `reports`: เรื่องที่ผู้ใช้แจ้ง (เฉพาะโหมด JSON)
+
+รูปที่แนบกับเรื่องแจ้งปัญหาเก็บเป็นไฟล์ที่ `backend/data/uploads/<report_id>/<index>.<ext>` (อยู่ใน `.gitignore`) โหมด Supabase ยังไม่รองรับ endpoint `/api/reports` ทั้งหมด (ตอบ 503 "ฟีเจอร์แจ้งปัญหายังไม่รองรับในโหมดฐานข้อมูล Supabase") ซึ่งมี test อัตโนมัติคุมไว้ แต่ยังไม่เคยทดสอบกับ Supabase จริง การเขียน `runtime.json` ทำแบบ atomic (เขียนไฟล์ชั่วคราวแล้วสลับทับ)
 
 ระบบมี [backend/storage.py](../backend/storage.py) เป็น Storage adapter:
 

@@ -4,16 +4,39 @@
 
 - ใช้ไฟล์ JSON (`backend/data/seed.json` + `runtime.json`) แทนฐานข้อมูล
 - โค้ดยังรองรับบัญชี JSON เก่าที่เก็บ PIN เป็น plain text (เฉพาะโหมด fallback); seed ปัจจุบันใช้ `pin_hash` แล้ว
-- JWT ใช้ตรวจเฉพาะ `/location` และ `/status`; WebSocket และ GET เปิดสาธารณะโดยตั้งใจ
+- JWT ใช้ตรวจ `/location` และ `/status` (คนขับ) กับ `GET /api/reports`, `POST /api/reports/{id}/close` และ `GET /api/reports/{id}/images/{index}` (admin); WebSocket และ GET ข้อมูลรถ/สายเปิดสาธารณะโดยตั้งใจ
 - Rate limit เก็บในหน่วยความจำ ใช้ไม่ได้ถ้ารันหลาย worker และ IP ที่เห็นอาจเป็น proxy ถ้า deploy หลัง reverse proxy
 - Direction detection ยังเทียบปลายทาง/ต้นทาง ไม่ได้ map ลงทุก segment
 - ETA ยังเป็นการประมาณเบื้องต้น ไม่ใช่ route distance + speed จริงเต็มรูปแบบ
 - ยังไม่มี Trip entity แยกจาก Vehicle
 - Auto-stop ตั้งค่าเดียวทั้งระบบ (`AUTO_STOP_SECONDS`) ยังไม่มีการแจ้งเตือนคนขับว่าถูกตัด และตัวกวาดนับเฉพาะ process เดียว
 - ยังไม่มี offline queue เมื่อ Internet หลุด
-- Admin ยังเป็น Monitor ไม่ใช่ CRUD เต็มรูปแบบ
+- Admin ยังเป็น Monitor และรายการเรื่องที่ผู้ใช้แจ้ง ไม่ใช่ CRUD เต็มรูปแบบ
+- เรื่องแจ้งปัญหาและบัญชี admin ใช้ได้เฉพาะโหมด JSON; โหมด Supabase ตอบ 503 ที่ `/api/reports` และยังไม่มีบัญชี admin (ไม่ได้ทดสอบกับ Supabase จริง)
 - ยังไม่มี PWA/Background Location ที่ผ่านการทดสอบบนอุปกรณ์จริง
 - ยังไม่มีการตรวจ GPS spoofing หรือรถออกนอกเส้นทางจริงจัง
+
+## งานที่เหลือของฟีเจอร์แจ้งปัญหา / role login
+
+### รองรับโหมด Supabase
+
+- ตาราง `reports` (id, created_at, message, status, closed_at, route_id, page, user_agent, รายการรูป)
+- คอลัมน์ `role` ในตาราง `drivers` และทำให้ `drivers.vehicle_id` เป็นค่าว่างได้ (admin ไม่มีรถประจำตัว)
+- Storage bucket แบบ private สำหรับรูป โดยให้ FastAPI เป็นคนอ่านและส่งให้ Admin เท่านั้น
+- สร้างบัญชี admin จาก `ADMIN_PIN` (ปัจจุบันทำเฉพาะโหมด JSON)
+- เขียนไฟล์ SQL (migration) ของทั้งหมดนี้ พร้อมเอกสารวิธีรันใน Supabase SQL Editor
+- เพิ่ม test กับ Supabase จริง (ตอนนี้มีเพียง test ว่าโหมด Supabase ตอบ 503)
+
+### ความเสี่ยงที่รับรู้
+
+- ไม่ตัด EXIF (เช่น พิกัดที่ฝังในรูป) ออกจากรูปที่แนบ
+- ไม่มีนโยบายเก็บ/ลบเรื่องและรูปเก่า
+- ไม่มีเพดานจำนวนเรื่องหรือพื้นที่รูปทั้งหมด (จำกัดเพียงต่อคำขอและต่อ IP)
+- ยกเลิก token ฝั่งเซิร์ฟเวอร์ไม่ได้ (ออกจากระบบเพียงล้าง session ในเบราว์เซอร์ token ใช้ได้จนหมดอายุ 12 ชั่วโมง)
+- Admin ใช้ PIN 4-6 หลัก ซึ่งอ่อนกว่ารหัสผ่านทั่วไป; บัญชี dev `admin` / `9999` ต้องเปลี่ยนด้วย `ADMIN_PIN` ก่อนใช้งานจริง
+- Rate limit ของ `/api/reports` นับต่อ process และต่อ IP ในหน่วยความจำ (หลัง reverse proxy ต้องรัน uvicorn ด้วย `--proxy-headers --forwarded-allow-ips`)
+- `register_driver` และ handler แบบ sync อื่น ๆ ยังเป็นผู้เขียน `runtime.json` จาก threadpool (การเขียนเป็น atomic แต่ไม่มี lock กันการอ่าน-แก้-เขียนซ้อนกัน)
+- `os.replace` ที่สลับ `runtime.json` อาจล้มบน Windows ถ้ามีโปรเซสอื่นเปิดไฟล์ค้างอยู่ (ควรใช้ชื่อไฟล์ชั่วคราวไม่ซ้ำและ retry)
 
 ## Roadmap ที่แนะนำ
 
