@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
+
 from backend.geometry import route_geojson_path
 
 SEED_FILE = Path(__file__).resolve().parent / "data" / "seed.json"
@@ -70,6 +72,7 @@ def seed_supabase(client: Any, seed_file: Path = SEED_FILE) -> dict[str, int]:
 
 
 def main() -> int:
+    load_dotenv(Path(__file__).resolve().parent / ".env")
     url = os.getenv("SUPABASE_URL")
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
     if not url or not key:

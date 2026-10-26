@@ -75,3 +75,31 @@ def test_missing_geometry_file_skips_that_path(tmp_path):
     client = make_client()
     assert seed_supabase(client, seed_file) == {"routes": 1, "route_paths": 0, "vehicles": 1}
     assert not client.tables.get("route_paths")
+
+
+def test_main_reads_credentials_from_dotenv(monkeypatch, capsys):
+    from backend import seed_supabase as module
+
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+
+    def fake_load_dotenv(path):
+        monkeypatch.setenv("SUPABASE_URL", "https://example.test")
+        monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-key")
+
+    client = make_client()
+    monkeypatch.setattr(module, "load_dotenv", fake_load_dotenv)
+    monkeypatch.setattr("supabase.create_client", lambda url, key: client)
+    assert module.main() == 0
+    assert "routes=3" in capsys.readouterr().out
+    assert len(client.tables["vehicles"]) == 6
+
+
+def test_main_fails_clearly_without_credentials(monkeypatch, capsys):
+    from backend import seed_supabase as module
+
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    monkeypatch.setattr(module, "load_dotenv", lambda path: None)
+    assert module.main() == 1
+    assert "must be set" in capsys.readouterr().err
