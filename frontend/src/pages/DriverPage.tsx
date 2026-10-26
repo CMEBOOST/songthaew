@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { API, getJson } from '../lib/api'
 import { createLatestSender } from '../lib/latestSender'
-import { describeLocationFailure } from '../lib/locationFailure'
+import { describeLocationFailure, readPermissionState } from '../lib/locationFailure'
+import { clearActiveTrip, decideResume, loadActiveTrip, saveActiveTrip } from '../lib/tripMemory'
 import { loadSession } from '../lib/session'
 import { useLogout } from '../hooks/useLogout'
 import { useTransitData } from '../hooks/useTransitData'
@@ -39,6 +40,7 @@ export default function DriverPage() {
     watchIdRef.current = null
     setWatchId(null)
     latestPosition.current = null
+    clearActiveTrip()
     logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่')
   }, [logout])
   type Fix = { latitude: number; longitude: number; accuracy: number }
@@ -78,14 +80,12 @@ export default function DriverPage() {
     watchIdRef.current = null
     setWatchId(null)
     latestPosition.current = null
+    clearActiveTrip()
     try { await sendStatus('offline'); setMessage('หยุดเดินรถแล้ว') } catch { setError('หยุดรถไม่สำเร็จ กรุณาลองใหม่') }
   }
 
-  const startTrip = async () => {
-    setError('')
-    setSendFailed(false)
-    if (!navigator.geolocation) return setError('เบราว์เซอร์ไม่รองรับ GPS')
-    try {
+  // Starts reading GPS; also used to start over when the page comes back (a locked phone can leave the old watch dead).
+  const beginWatching = (note = 'กำลังรอตำแหน่ง GPS ระบบจะเริ่มเดินรถเมื่อได้รับพิกัด') => {
       const id = navigator.geolocation.watchPosition(position => {
         const fix = { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }
         latestPosition.current = fix
@@ -98,15 +98,54 @@ export default function DriverPage() {
         setWatchId(null)
         const hadFix = latestPosition.current !== null
         latestPosition.current = null
+        clearActiveTrip()
         void describeLocationFailure(gpsError.code).then(text => setError(`${text} แล้วกดเริ่มใหม่`))
         setMessage('ยังไม่ได้เริ่มงาน')
         if (hadFix) sendStatus('offline').catch(() => undefined)
       }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 })
       watchIdRef.current = id
       setWatchId(id)
-      setMessage('กำลังรอตำแหน่ง GPS ระบบจะเริ่มเดินรถเมื่อได้รับพิกัด')
+      setMessage(note)
+  }
+
+  const startTrip = async (note?: string) => {
+    setError('')
+    setSendFailed(false)
+    if (!navigator.geolocation) return setError('เบราว์เซอร์ไม่รองรับ GPS')
+    try {
+      beginWatching(note)
+      saveActiveTrip(assignedVehicle)
     } catch { setError('เริ่มเดินรถไม่สำเร็จ') }
   }
+
+  // The phone may reload or discard this page while it is locked. If a trip was running and location is already allowed,
+  // carry on by itself; otherwise tell the driver to tap start again.
+  const resumeTried = useRef(false)
+  useEffect(() => {
+    if (!assignedVehicle || resumeTried.current) return
+    resumeTried.current = true
+    if (!loadActiveTrip(assignedVehicle)) return
+    void readPermissionState().then(permission => {
+      const decision = decideResume({ remembered: true, permission })
+      // Runs once per vehicle (resumeTried guards a second run), so it must not depend on startTrip.
+      if (decision === 'resume') void startTrip('กลับมาส่งตำแหน่งต่ออัตโนมัติ กำลังรอตำแหน่ง GPS')
+      else if (decision === 'ask') setMessage('งานก่อนหน้าหยุดลงเพราะหน้าถูกปิดหรือรีเฟรช กดเริ่มวิ่งอีกครั้ง')
+      else clearActiveTrip()
+    })
+  }, [assignedVehicle])
+
+  // Coming back from another app or an unlocked screen: read GPS again and send the last position straight away.
+  useEffect(() => {
+    if (watchId === null) return
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current)
+      beginWatching('กลับมาที่หน้านี้ กำลังหาตำแหน่งใหม่')
+      if (latestPosition.current) locationSender.push(latestPosition.current)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [watchId])
 
   useEffect(() => {
     if (watchId === null || !assignedVehicle) return
@@ -125,6 +164,6 @@ export default function DriverPage() {
   if (!session) return <Navigate to="/login" replace />
   if (!assignedVehicle) return null
   return <SimplePage title="ศูนย์ควบคุมคนขับ" subtitle="ส่งตำแหน่งรถให้ผู้โดยสารแบบเรียลไทม์" onLogout={() => { void stopTrip(); logout() }}><section className="driver-panel panel">
-    <div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังเชื่อมต่อ GPS' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p><div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>{isRunning && <p className="muted">{screenKeptOn ? 'กันหน้าจอดับอยู่ระหว่างเดินรถ' : 'กันหน้าจอดับไม่ได้ กรุณาเปิดหน้านี้ค้างไว้และอย่าล็อกจอ'}</p>}{isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={startTrip}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { void stopTrip(); logout() }}>ออกจากระบบ</button><p className="error">{error || (sendFailed ? 'ส่งตำแหน่ง GPS ไม่สำเร็จ ระบบจะลองส่งใหม่อัตโนมัติ' : '')}</p>
+    <div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังเชื่อมต่อ GPS' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p><div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>{isRunning && <p className="muted">{screenKeptOn ? 'กันหน้าจอดับอยู่ระหว่างเดินรถ' : 'กันหน้าจอดับไม่ได้ กรุณาเปิดหน้านี้ค้างไว้และอย่าล็อกจอ'}</p>}{isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={() => void startTrip()}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { void stopTrip(); logout() }}>ออกจากระบบ</button><p className="error">{error || (sendFailed ? 'ส่งตำแหน่ง GPS ไม่สำเร็จ ระบบจะลองส่งใหม่อัตโนมัติ' : '')}</p>
   </section></SimplePage>
 }
