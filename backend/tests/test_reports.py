@@ -149,17 +149,6 @@ def test_submit_is_rate_limited_per_ip(client):
     assert "retry-after" in limited.headers
 
 
-def test_reports_unavailable_in_supabase_mode(client, monkeypatch):
-    monkeypatch.setattr(main.storage, "client", object())
-    message = "ฟีเจอร์แจ้งปัญหายังไม่รองรับในโหมดฐานข้อมูล Supabase"
-    post = client.post("/api/reports", data={"message": "x"})
-    assert (post.status_code, post.json()["detail"]) == (503, message)
-    assert not main.reports_by_ip.hits
-    get = client.get("/api/reports", headers=ADMIN)
-    assert (get.status_code, get.json()["detail"]) == (503, message)
-    assert client.get("/api/reports").status_code == 401
-
-
 def test_cors_preflight_allows_multipart_with_authorization(client):
     response = client.options(
         "/api/reports",

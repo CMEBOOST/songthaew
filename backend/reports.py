@@ -9,7 +9,6 @@ MAX_USER_AGENT_CHARS = 200
 # Whole multipart request: every allowed image at full size plus room for the text fields.
 MAX_REQUEST_BYTES = MAX_IMAGES * MAX_IMAGE_BYTES + 1024 * 1024
 IMAGE_CONTENT_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
-REPORTS_UNSUPPORTED_MESSAGE = "ฟีเจอร์แจ้งปัญหายังไม่รองรับในโหมดฐานข้อมูล Supabase"
 
 
 def sniff_image_extension(data: bytes) -> str | None:

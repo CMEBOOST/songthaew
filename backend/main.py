@@ -48,7 +48,6 @@ from backend.reports import (  # noqa: E402
     MAX_IMAGES,
     MAX_MESSAGE_CHARS,
     MAX_USER_AGENT_CHARS,
-    REPORTS_UNSUPPORTED_MESSAGE,
     public_report,
     sniff_image_extension,
 )
@@ -353,11 +352,6 @@ def driver_login(credentials: DriverLogin, request: Request) -> dict[str, Any]:
     }
 
 
-def require_reports_supported() -> None:
-    if not storage.reports_supported:
-        raise HTTPException(status_code=503, detail=REPORTS_UNSUPPORTED_MESSAGE)
-
-
 @app.post("/api/reports", status_code=201)
 async def submit_report(
     request: Request,
@@ -366,7 +360,6 @@ async def submit_report(
     page: str = Form(""),
     images: list[UploadFile] = File(default=[]),
 ) -> dict[str, str]:
-    require_reports_supported()
     ip = client_ip(request)
     reject_if_limited(reports_by_ip.retry_after(ip))
     reports_by_ip.record(ip)
@@ -409,13 +402,11 @@ def list_reports(
     status: Literal["new", "closed", "all"] = "all",
     _admin: str = Depends(require_admin),
 ) -> list[dict[str, Any]]:
-    require_reports_supported()
     return [public_report(item) for item in storage.list_reports(status)]
 
 
 @app.post("/api/reports/{report_id}/close")
 async def close_report(report_id: str, _admin: str = Depends(require_admin)) -> dict[str, Any]:
-    require_reports_supported()
     report = storage.close_report(report_id)
     if report is None:
         raise HTTPException(status_code=404, detail="Report not found")
@@ -424,7 +415,6 @@ async def close_report(report_id: str, _admin: str = Depends(require_admin)) -> 
 
 @app.get("/api/reports/{report_id}/images/{index}")
 def report_image(report_id: str, index: int, _admin: str = Depends(require_admin)) -> Response:
-    require_reports_supported()
     image = storage.report_image(report_id, index)
     if image is None:
         raise HTTPException(status_code=404, detail="Image not found")

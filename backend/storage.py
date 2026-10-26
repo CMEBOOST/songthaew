@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -13,6 +14,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from backend.geometry import route_geojson_path
+from backend.reports import IMAGE_CONTENT_TYPES
 
 try:
     from supabase import Client, create_client
@@ -22,6 +24,8 @@ except ImportError:  # Supabase remains optional until the migration is enabled.
 
 logger = logging.getLogger(__name__)
 
+REPORT_IMAGE_BUCKET = "report-images"
+REPORT_ID_PATTERN = re.compile(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 REPLACE_ATTEMPTS = 5
 REPLACE_RETRY_DELAY = 0.015
 
@@ -363,12 +367,12 @@ class Storage:
                 "accuracy": location.get("accuracy"),
             }).execute()
 
-    @property
-    def reports_supported(self) -> bool:
-        return self.client is None
-
     def add_report(self, report: dict[str, Any], images: list[tuple[str, bytes]]) -> None:
-        """Store a report (JSON mode only). Image files go to <uploads_dir>/<report id>/<index>.<ext>."""
+        """Store a report. JSON mode keeps image files in <uploads_dir>/<report id>/<index>.<ext>;
+        Supabase mode keeps them in the report-images bucket under the same relative path."""
+        if self.client is not None:
+            self._add_report_supabase(report, images)
+            return
         report_dir = self.uploads_dir / report["id"]
         stored = {**report, "images": [{"ext": extension} for extension, _ in images]}
         try:
@@ -383,16 +387,112 @@ class Storage:
             shutil.rmtree(report_dir, ignore_errors=True)
             raise
 
+    def _add_report_supabase(self, report: dict[str, Any], images: list[tuple[str, bytes]]) -> None:
+        report_id = report["id"]
+        route_id = report.get("route_id") or None
+        if route_id is not None:
+            known = self.client.table("routes").select("id").eq("id", route_id).limit(1).execute()
+            route_id = route_id if known.data else None
+        bucket = self.client.storage.from_(REPORT_IMAGE_BUCKET)
+        uploaded: list[str] = []
+        inserted = False
+        try:
+            image_rows = []
+            for index, (extension, content) in enumerate(images):
+                path = f"{report_id}/{index}.{extension}"
+                content_type = IMAGE_CONTENT_TYPES[extension]
+                bucket.upload(path, content, {"content-type": content_type})
+                uploaded.append(path)
+                image_rows.append({"report_id": report_id, "position": index, "storage_path": path, "content_type": content_type})
+            inserted = True
+            self.client.table("reports").insert({
+                "id": report_id,
+                "created_at": report["created_at"],
+                "message": report["message"],
+                "status": report.get("status", "new"),
+                "closed_at": report.get("closed_at"),
+                "route_id": route_id,
+                "page": report.get("page"),
+                "user_agent": report.get("user_agent"),
+            }).execute()
+            if image_rows:
+                self.client.table("report_images").insert(image_rows).execute()
+        except Exception:
+            if inserted:
+                self._best_effort(lambda: self.client.table("reports").delete().eq("id", report_id).execute())
+            if uploaded:
+                self._best_effort(lambda: bucket.remove(uploaded))
+            raise
+
+    @staticmethod
+    def _best_effort(action: Any) -> None:
+        try:
+            action()
+        except Exception:
+            logger.exception("Report cleanup failed")
+
+    @staticmethod
+    def _report_uuid(report_id: str) -> str | None:
+        """Normalise a report id from a URL to 32 lowercase hex, or None if it cannot be a uuid."""
+        return report_id.replace("-", "").lower() if REPORT_ID_PATTERN.fullmatch(report_id) else None
+
+    def _reports_from_rows(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        images_by_report: dict[str, list[dict[str, Any]]] = {}
+        ids = [row["id"] for row in rows]
+        for start in range(0, len(ids), 50):
+            result = self.client.table("report_images").select("report_id,position,storage_path").in_("report_id", ids[start:start + 50]).order("position").execute()
+            for item in result.data or []:
+                images_by_report.setdefault(str(item["report_id"]).replace("-", ""), []).append(item)
+        reports = []
+        for row in rows:
+            report_id = str(row["id"]).replace("-", "")
+            images = sorted(images_by_report.get(report_id, []), key=lambda item: item["position"])
+            reports.append({
+                "id": report_id,
+                "created_at": row["created_at"],
+                "message": row["message"],
+                "status": row["status"],
+                "closed_at": row.get("closed_at"),
+                "route_id": row.get("route_id"),
+                "page": row.get("page"),
+                "user_agent": row.get("user_agent") or "",
+                "images": [{"ext": item["storage_path"].rsplit(".", 1)[-1]} for item in images],
+            })
+        return reports
+
     def list_reports(self, status: str = "all") -> list[dict[str, Any]]:
-        reports = self._read_json().get("reports", [])
+        if self.client is not None:
+            query = self.client.table("reports").select("*")
+            if status != "all":
+                query = query.eq("status", status)
+            return self._reports_from_rows(query.order("created_at", desc=True).execute().data or [])
+        reports =self._read_json().get("reports", [])
         selected = [item for item in reports if status == "all" or item["status"] == status]
         return list(reversed(selected))
 
     def get_report(self, report_id: str) -> dict[str, Any] | None:
+        if self.client is not None:
+            normalised = self._report_uuid(report_id)
+            if normalised is None:
+                return None
+            rows = self.client.table("reports").select("*").eq("id", normalised).limit(1).execute().data or []
+            return self._reports_from_rows(rows)[0] if rows else None
         return next((item for item in self._read_json().get("reports", []) if item["id"] == report_id), None)
 
     def close_report(self, report_id: str) -> dict[str, Any] | None:
-        data = self._read_json()
+        if self.client is not None:
+            report = self.get_report(report_id)
+            if report is None:
+                return None
+            if report["status"] != "closed":
+                # Matching on status='new' keeps closed_at from being overwritten by a concurrent close.
+                self.client.table("reports").update({
+                    "status": "closed",
+                    "closed_at": datetime.now(timezone.utc).isoformat(),
+                }).eq("id", report["id"]).eq("status", "new").execute()
+                report = self.get_report(report["id"])
+            return report
+        data =self._read_json()
         report = next((item for item in data.get("reports", []) if item["id"] == report_id), None)
         if report is None:
             return None
@@ -403,6 +503,20 @@ class Storage:
         return report
 
     def report_image(self, report_id: str, index: int) -> tuple[str, bytes] | None:
+        if self.client is not None:
+            normalised = self._report_uuid(report_id)
+            if normalised is None or not 0 <= index <= 2:
+                return None
+            rows = self.client.table("report_images").select("storage_path").eq("report_id", normalised).eq("position", index).limit(1).execute().data or []
+            if not rows:
+                return None
+            path = rows[0]["storage_path"]
+            try:
+                content = self.client.storage.from_(REPORT_IMAGE_BUCKET).download(path)
+            except Exception:
+                logger.warning("Report image %s could not be downloaded", path, exc_info=True)
+                return None
+            return path.rsplit(".", 1)[-1], content
         # The id and index are checked against stored data first, so request values never reach the filesystem.
         report = self.get_report(report_id)
         if report is None or not 0 <= index < len(report.get("images", [])):

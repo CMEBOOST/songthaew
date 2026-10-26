@@ -75,6 +75,11 @@ class FakeQuery:
         self.filters.append(lambda row: compiled.fullmatch(str(row.get(column) or "")) is not None)
         return self
 
+    def in_(self, column: str, values: list) -> "FakeQuery":
+        allowed = list(values)
+        self.filters.append(lambda row: row.get(column) in allowed)
+        return self
+
     def is_(self, column: str, value: str) -> "FakeQuery":
         if value == "null":
             self.filters.append(lambda row: row.get(column) is None)
@@ -160,6 +165,9 @@ class FakeBucket:
 
     def upload(self, path: str, content: bytes, file_options: dict | None = None) -> None:
         self.files[path] = content
+
+    def remove(self, paths: list[str]) -> list[dict]:
+        return [{"name": path} for path in paths if self.files.pop(path, None) is not None]
 
     def download(self, path: str) -> bytes:
         if path not in self.files:
