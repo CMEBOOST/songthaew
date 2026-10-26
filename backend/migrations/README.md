@@ -1,0 +1,10 @@
+# Database migrations
+
+1. Open the Supabase dashboard and go to the SQL Editor.
+2. Paste the contents of `001_schema.sql` and run it.
+3. From the repo root, with the service-role env vars set, run:
+   `python -m backend.seed_supabase`
+
+**Warning:** `001_schema.sql` drops the existing tables (`routes`, `vehicles`,
+`drivers`, `trips`, `vehicle_locations` and the new ones) before recreating
+them. All data in them is lost; only run it on a database holding seed data.

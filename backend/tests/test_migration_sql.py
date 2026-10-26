@@ -1,0 +1,42 @@
+from pathlib import Path
+
+SQL_PATH = Path(__file__).resolve().parents[1] / "migrations" / "001_schema.sql"
+TABLES = [
+    "accounts", "routes", "route_paths", "vehicles",
+    "trips", "vehicle_locations", "reports", "report_images",
+]
+
+
+def _sql() -> str:
+    return SQL_PATH.read_text(encoding="utf-8").lower()
+
+
+def test_creates_all_eight_tables():
+    sql = _sql()
+    for name in TABLES:
+        assert f"create table {name} " in sql or f"create table {name}(" in sql, name
+
+
+def test_enables_rls_on_every_table():
+    sql = _sql()
+    for name in TABLES:
+        assert f"alter table {name} enable row level security" in sql, name
+
+
+def test_no_policies():
+    assert "create policy" not in _sql()
+
+
+def test_has_required_indexes():
+    sql = _sql()
+    for fragment in ("lower(username)", "trips_one_running_per_vehicle",
+                     "where status = 'running'", "(vehicle_id, recorded_at desc)"):
+        assert fragment in sql, fragment
+
+
+def test_creates_private_bucket():
+    sql = _sql()
+    start = sql.index("insert into storage.buckets")
+    stmt = sql[start:sql.index(";", start)]
+    assert "report-images" in stmt
+    assert "false" in stmt
