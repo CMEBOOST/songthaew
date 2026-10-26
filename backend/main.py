@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,8 +53,30 @@ SWEEP_INTERVAL_SECONDS = 30
 logger = logging.getLogger("uvicorn.error")
 
 
+DEFAULT_ADMIN_PIN = "9999"
+ADMIN_PIN_PATTERN = re.compile(r"^[0-9]{4,6}$")
+
+
+def configure_admin_account() -> None:
+    """Make sure the admin account exists and apply ADMIN_PIN (JSON mode only)."""
+    if storage.using_supabase:
+        return
+    storage.ensure_seed_admin()
+    admin_pin = os.environ.get("ADMIN_PIN")
+    if admin_pin:
+        if ADMIN_PIN_PATTERN.match(admin_pin):
+            storage.set_account_pin_hash("admin", bcrypt.hashpw(admin_pin.encode(), bcrypt.gensalt()).decode())
+        else:
+            logger.error("ADMIN_PIN must be 4-6 digits; ignoring it and keeping the current admin PIN")
+        return
+    admin = storage.find_driver("admin")
+    if admin is not None and admin.get("pin_hash") and bcrypt.checkpw(DEFAULT_ADMIN_PIN.encode(), admin["pin_hash"].encode()):
+        logger.warning("The admin account still uses the default PIN %s; set ADMIN_PIN in backend/.env", DEFAULT_ADMIN_PIN)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    configure_admin_account()
     sweeper = asyncio.create_task(auto_stop_loop())
     try:
         yield
@@ -242,6 +265,7 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
     driver = {
         "username": registration.username,
         "pin_hash": bcrypt.hashpw(registration.pin.encode(), bcrypt.gensalt()).decode(),
+        "role": "driver",
         "vehicle_id": registration.vehicle_id,
         "status": "active",
     }
@@ -252,7 +276,7 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
 
 
 @app.post("/api/auth/driver")
-def driver_login(credentials: DriverLogin, request: Request) -> dict[str, str]:
+def driver_login(credentials: DriverLogin, request: Request) -> dict[str, Any]:
     ip = client_ip(request)
     username = credentials.username.lower()
     reject_if_limited(max(login_failures_by_ip.retry_after(ip), login_failures_by_user.retry_after(username)))
@@ -268,11 +292,15 @@ def driver_login(credentials: DriverLogin, request: Request) -> dict[str, str]:
         login_failures_by_user.record(username)
         raise HTTPException(status_code=401, detail="Invalid driver credentials")
     login_failures_by_user.reset(username)
+    role = driver.get("role", "driver")
+    vehicle_id = driver.get("vehicle_id")
     return {
-        "access_token": create_access_token(str(driver["id"]), driver["vehicle_id"]),
+        "access_token": create_access_token(str(driver["id"]), vehicle_id, role),
         "token_type": "bearer",
         "driver_id": str(driver["id"]),
-        "vehicle_id": driver["vehicle_id"],
+        "vehicle_id": vehicle_id,
+        "role": role,
+        "expires_in": int(TOKEN_TTL.total_seconds()),
     }
 
 

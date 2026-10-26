@@ -17,9 +17,10 @@ except ImportError:  # Supabase remains optional until the migration is enabled.
 
 
 class Storage:
-    def __init__(self, data_file: Path, seed_file: Path | None = None) -> None:
+    def __init__(self, data_file: Path, seed_file: Path | None = None, uploads_dir: Path | None = None) -> None:
         self.data_file = data_file
         self.seed_file = seed_file
+        self.uploads_dir = uploads_dir if uploads_dir is not None else data_file.parent / "uploads"
         self.client: Client | None = self._create_client()
 
     @property
@@ -67,11 +68,38 @@ class Storage:
 
     def vehicle_driver_exists(self, vehicle_id: str) -> bool:
         if self.client is None:
-            return any(item.get("vehicle_id", "").lower() == vehicle_id.lower() for item in self._read_json()["drivers"])
+            return any((item.get("vehicle_id") or "").lower() == vehicle_id.lower() for item in self._read_json()["drivers"])
         result = self.client.table("drivers").select("id").ilike("vehicle_id", vehicle_id).limit(1).execute()
         return bool(result.data)
 
-    def insert_driver(self, driver: dict[str, Any]) -> dict[str, Any]:
+    def ensure_seed_admin(self) -> None:
+        """Copy seed admin accounts missing from the runtime data (JSON mode only); never overwrite."""
+        if self.client is not None or self.seed_file is None or not self.seed_file.exists():
+            return
+        seed_admins = [
+            item for item in json.loads(self.seed_file.read_text(encoding="utf-8")).get("drivers", [])
+            if item.get("role") == "admin"
+        ]
+        data = self._read_json()
+        known = {item["username"].lower() for item in data["drivers"]}
+        missing = [item for item in seed_admins if item["username"].lower() not in known]
+        if not missing:
+            return
+        data["drivers"].extend(missing)
+        self._write_json(data)
+
+    def set_account_pin_hash(self, username: str, pin_hash: str) -> None:
+        if self.client is None:
+            data = self._read_json()
+            for item in data["drivers"]:
+                if item["username"].lower() == username.lower():
+                    item["pin_hash"] = pin_hash
+                    item.pop("pin", None)
+            self._write_json(data)
+            return
+        self.client.table("drivers").update({"pin_hash": pin_hash}).ilike("username", username).execute()
+
+    def insert_driver(self,driver: dict[str, Any]) -> dict[str, Any]:
         if self.client is None:
             data = self._read_json()
             data["drivers"].append(driver)
