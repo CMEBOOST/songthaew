@@ -42,3 +42,4 @@ nav button:hover { color: #3366ed; background: #fff; }
 .rp-actions button:disabled { opacity: 0.6; cursor: not-allowed; }
 .rp-empty { margin: 8px 0; text-align: center; }
 @media (max-width: 600px) { .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .admin-stats > div { padding: 12px 10px; } .admin-tabs .tab { padding: 10px 8px; font-size: 13px; min-height: 44px; } .rp-pill { min-height: 44px; } .rp-actions button { min-height: 44px; flex: 1 1 auto; } .rp-card { padding: 12px; } }
+@media (max-width: 760px) { .topbar .brand { flex: 0 0 auto; font-size: 15px; }.topbar .profile, .topbar .connection:not(.error) { display: none; }.topbar .connection.error { flex: 1 1 0; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }.topbar .connection.error + .report-button { margin-left: 0; } }
