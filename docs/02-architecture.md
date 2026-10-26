@@ -88,15 +88,15 @@ FastAPI ให้บริการ:
 
 - `routes`: รายละเอียดสายและชื่อไฟล์ GeoJSON
 - `vehicles`: รถ ทิศทาง สถานะ พิกัด และเวลาส่งล่าสุด
-- `drivers`: บัญชีคนขับและรถประจำตัว รวมบัญชี `admin` (field `role`)
-- `reports`: เรื่องที่ผู้ใช้แจ้ง (เฉพาะโหมด JSON)
+- `drivers`: บัญชีคนขับและรถประจำตัว รวมบัญชี `admin` (field `role`) (ในโหมด Supabase คือตาราง `accounts`)
+- `reports`: เรื่องที่ผู้ใช้แจ้ง
 
-รูปที่แนบกับเรื่องแจ้งปัญหาเก็บเป็นไฟล์ที่ `backend/data/uploads/<report_id>/<index>.<ext>` (อยู่ใน `.gitignore`) โหมด Supabase ยังไม่รองรับ endpoint `/api/reports` ทั้งหมด (ตอบ 503 "ฟีเจอร์แจ้งปัญหายังไม่รองรับในโหมดฐานข้อมูล Supabase") ซึ่งมี test อัตโนมัติคุมไว้ แต่ยังไม่เคยทดสอบกับ Supabase จริง การเขียน `runtime.json` ทำแบบ atomic (เขียนไฟล์ชั่วคราวแล้วสลับทับ)
+รูปที่แนบกับเรื่องแจ้งปัญหาเก็บเป็นไฟล์ที่ `backend/data/uploads/<report_id>/<index>.<ext>` (อยู่ใน `.gitignore`) โหมด Supabase เก็บเรื่องใน `reports`/`report_images` และรูปใน Storage bucket แบบ private `report-images` (ทดสอบด้วย fake client เท่านั้น ยังไม่เคยทดสอบกับ Supabase จริง) การเขียน `runtime.json` ทำแบบ atomic (เขียนไฟล์ชั่วคราวแล้วสลับทับ)
 
 ระบบมี [backend/storage.py](../backend/storage.py) เป็น Storage adapter:
 
-- ถ้ามี `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จะอ่าน routes/vehicles/drivers จาก Supabase และเขียนสถานะรถกลับ Supabase
-- การสมัครคนขับเก็บ PIN เป็น bcrypt hash ใน `drivers.pin_hash` ส่วนข้อมูล JSON เก่าที่ยังมี `pin` รองรับเพื่อการ fallback ชั่วคราว
+- ถ้ามี `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จะอ่าน routes/route_paths/vehicles/accounts จาก Supabase และเขียนสถานะรถกลับ Supabase
+- การสมัครคนขับเก็บ PIN เป็น bcrypt hash ใน `accounts.pin_hash` ส่วนข้อมูล JSON เก่าที่ยังมี `pin` รองรับเพื่อการ fallback ชั่วคราว
 - เมื่อรถเริ่มวิ่ง ระบบจะสร้าง `trips` แบบ running เพียงหนึ่งรายการต่อรถและคนขับ; ทุกพิกัด GPS จะถูกบันทึกใน `vehicle_locations` และการหยุดรถจะปิด trip
 - ถ้ายังไม่มี environment จะ fallback ไป `runtime.json` (สร้างจาก `seed.json`) เพื่อให้ Demo เดิมยังทำงานได้
 - Service Role Key ใช้เฉพาะ Backend และห้ามนำไปไว้ใน Frontend

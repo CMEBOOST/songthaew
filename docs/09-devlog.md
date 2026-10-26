@@ -358,3 +358,24 @@ GET http://127.0.0.1:8001/api/vehicles
 - แยก `backend/main.py` เป็นโมดูล `schemas`, `auth`, `ratelimit`, `geometry`, `realtime` พร้อมชุดทดสอบ pytest ใน `backend/tests/`
 - แยก `frontend/src/App.tsx` เป็น `pages/`, `hooks/`, `components/`, `lib/` และอ่าน URL ของ API จาก `VITE_API_URL`
 - แยกข้อมูล seed (`backend/data/seed.json`, commit ไว้) ออกจากข้อมูล runtime (`backend/data/runtime.json`, อยู่ใน `.gitignore`)
+
+## 19. ออกแบบ schema Supabase ใหม่ (26 ตุลาคม 2026)
+
+Schema เดิม (5 ตาราง) สร้างบัญชี admin ไม่ได้ (`drivers.vehicle_id` บังคับไม่ว่าง ไม่มี `role`) ไม่มีตารางเรื่องแจ้งปัญหา ไม่มี constraint กันข้อมูลซ้อน และ DDL ไม่ได้อยู่ใน repo จึงสร้างใหม่ทั้งชุดเป็น 8 ตาราง: `accounts`, `routes`, `route_paths`, `vehicles`, `trips`, `vehicle_locations`, `reports`, `report_images` ผ่าน `backend/migrations/001_schema.sql` เปิด RLS ทุกตารางโดยไม่ตั้ง policy (backend ใช้ service-role key) พร้อม `backend/seed_supabase.py` และ bucket private `report-images`
+
+ผลต่อโค้ด:
+
+- โหมด Supabase รองรับ role login, แจ้งปัญหาพร้อมรูป (เลิกตอบ 503) และสร้างบัญชี admin จาก `ADMIN_PIN` เมื่อเป็นเลข 4-6 หลักที่ถูกต้อง ไม่มี PIN เริ่มต้น
+- สมัครซ้ำตอบ 409, ปฏิเสธบัญชี `inactive`, trip `running` ได้หนึ่งรายการต่อรถ (partial unique index)
+- ชื่อต้น/ปลายทางของสายอยู่ในข้อมูล (`origin_name`/`destination_name`) แทนการฝังใน frontend
+- test ของโหมด Supabase ใช้ fake client ในหน่วยความจำ (`backend/tests/fake_supabase.py`) SQL และการเรียก supabase-py จริงยังไม่เคยรันกับ Supabase จริง
+
+การตัดสินใจของผู้ออกแบบ:
+
+- ผูกคนขับกับรถด้วย `vehicles.account_id` แบบ 1:1 เพราะระบบเดิมผูก 1:1 อยู่แล้ว
+- แยก `last_updated` เป็น `last_seen_at` (ส่ง GPS ล่าสุด) กับ `status_changed_at` (เปลี่ยนสถานะล่าสุด)
+- เก็บ GeoJSON เป็น `jsonb` ใน `route_paths` ให้ฐานข้อมูลเป็นแหล่งเดียว โดย API geometry คืนรูปแบบเดิม
+- migration เป็นไฟล์ SQL เรียงลำดับใน `backend/migrations/` รันผ่าน SQL Editor
+- สร้างตารางใหม่ทั้งชุด (drop ของเดิมที่มีแต่ข้อมูล seed) แล้ว seed routes/vehicles ใหม่ ข้อควรระวัง: การรัน migration ซ้ำจะลบข้อมูลทั้งหมด ส่วน seed รันซ้ำได้เพราะ vehicles เป็น insert-only
+
+ผู้ใช้ยืนยันแล้วว่าแยก accounts ออกจาก drivers และไม่มีตาราง stops เพราะรถสองแถวอุบลฯ เป็นแบบโบกและจอด งานต่อเนื่องคือ "เวลาที่รถจะมาถึงจากตำแหน่งของฉัน" (ดู [Roadmap](./07-roadmap.md)) และ retention ของ `vehicle_locations`

@@ -38,14 +38,14 @@ py -m pip install -r backend\requirements-dev.txt
 py -m pytest -q
 ```
 
-ชุดทดสอบครอบคลุม login ตาม role, ฟีเจอร์แจ้งปัญหา (รวม 503 ในโหมด Supabase และ 413 ของ body ใหญ่) และ rate limit โดยไม่ได้ทดสอบกับ Supabase จริง
+ชุดทดสอบครอบคลุม login ตาม role, ฟีเจอร์แจ้งปัญหา (รวม 413 ของ body ใหญ่) และ rate limit ส่วนโหมด Supabase ทดสอบด้วย fake client ในหน่วยความจำ (`backend/tests/fake_supabase.py`) ไม่ได้ทดสอบกับ Supabase จริง
 
 ## บัญชี dev และ ADMIN_PIN
 
 - บัญชี admin ใน seed คือ `admin` / `9999` (เก็บเป็น bcrypt hash ใน repo, **ใช้เฉพาะตอนพัฒนา**) ล็อกอินที่ `/login`
 - ตั้ง `ADMIN_PIN` (ตัวเลข 4-6 หลัก) ใน `backend/.env` เพื่อเปลี่ยน PIN ของ admin ตอน Backend เริ่มทำงาน ถ้ายังใช้ 9999 อยู่ Backend จะบันทึก warning ใน log
 - บัญชีคนขับ Demo คือ `driver` / `1234`
-- โหมด Supabase ยังไม่มีบัญชี admin
+- โหมด Supabase ไม่มี PIN เริ่มต้น: Backend สร้างบัญชี `admin` เฉพาะเมื่อตั้ง `ADMIN_PIN` เป็นตัวเลข 4-6 หลักที่ถูกต้อง ถ้าไม่ตั้งจะมีเพียง warning ใน log และถ้ามีบัญชีชื่อ `admin` ที่ไม่ใช่ role admin อยู่แล้ว Backend จะไม่แตะต้อง บันทึกเพียง warning
 
 ## ลองฟีเจอร์แจ้งปัญหาตั้งแต่ต้นจนจบ
 
@@ -74,8 +74,15 @@ npm run build
 
 1. คัดลอก [backend/.env.example](../backend/.env.example) เป็น `backend/.env`
 2. ใส่ `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จาก Supabase Project Settings > API
-3. Restart FastAPI
-4. ตรวจ `GET /api/health` โดยฟิลด์ `storage` ต้องเป็น `supabase`
+3. สร้างตาราง: เปิด Supabase Dashboard > SQL Editor วางเนื้อหา [backend/migrations/001_schema.sql](../backend/migrations/001_schema.sql) แล้วรัน (สร้าง 8 ตาราง เปิด RLS ทุกตารางโดยไม่ตั้ง policy และสร้าง bucket `report-images` แบบ private)
+4. ใส่ข้อมูลตั้งต้น: `py -m backend.seed_supabase` จาก root project (ปัจจุบัน 3 สาย, 5 เส้นทาง, 6 คัน) รันซ้ำได้อย่างปลอดภัย: routes และ route_paths ถูก upsert ส่วน vehicles เป็น insert-only จึงไม่เขียนทับรถที่มีตำแหน่งหรือสถานะจริงอยู่
+5. ตั้ง `ADMIN_PIN` (4-6 หลัก) ใน `backend/.env` เพื่อให้ Backend สร้างบัญชี admin ตอนเริ่มทำงาน
+6. Restart FastAPI
+7. ตรวจ `GET /api/health` โดยฟิลด์ `storage` ต้องเป็น `supabase`
+
+**คำเตือน:** `001_schema.sql` จะ drop ตารางเดิม (`routes`, `vehicles`, `drivers`, `trips`, `vehicle_locations` และตารางใหม่) ก่อนสร้างใหม่ ข้อมูลในตารางเหล่านั้นหายทั้งหมด ใช้กับฐานข้อมูลที่มีเพียงข้อมูล seed เท่านั้น
+
+โหมด Supabase รองรับเรื่องแจ้งปัญหาแล้ว รูปเก็บใน bucket `report-images` และ FastAPI เป็นผู้อ่านส่งให้ admin เท่านั้น SQL และการเรียก supabase-py จริงยังไม่เคยรันกับ Supabase project จริง
 
 ถ้าไม่สร้าง `backend/.env` ระบบจะใช้ไฟล์ JSON ต่อไปโดยอัตโนมัติ (`backend/data/runtime.json` ที่สร้างจาก `backend/data/seed.json` ตอนรันครั้งแรก)
 
