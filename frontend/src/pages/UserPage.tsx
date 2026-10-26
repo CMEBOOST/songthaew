@@ -10,6 +10,7 @@ import { RouteEta } from '../components/RouteEta'
 import { describeLocationFailure } from '../lib/locationFailure'
 import { accuracyState } from '../lib/eta'
 import type { EtaVehicle } from '../lib/eta'
+import { reportVisit } from '../lib/visits'
 import { MapViewport, RouteGeometry } from '../components/map'
 import { endpointIcon, vehicleIcon } from '../lib/mapIcons'
 import type { Point, Vehicle } from '../types'
@@ -57,6 +58,7 @@ export default function UserPage() {
       void describeLocationFailure(locationError.code).then(setLocationStatus)
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: allowCached ? 30000 : 0 })
   }
+  useEffect(() => { void reportVisit() }, [])
   useEffect(() => {
     if (!navigator.permissions?.query) return
     navigator.permissions.query({ name: 'geolocation' }).then(result => { if (result.state === 'granted') requestLocation(true) }).catch(() => {})
