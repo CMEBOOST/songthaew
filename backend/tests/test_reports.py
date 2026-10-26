@@ -1,15 +1,21 @@
+import io
+
+from image_samples import png_bytes
+from PIL import Image
+
 from backend import main
 from backend.reports import MAX_IMAGE_BYTES, device_label, sniff_image_extension
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 32
 WEBP = b"RIFF\x00\x00\x00\x00WEBP" + b"0" * 32
+REAL_PNG = png_bytes()
 ANDROID_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36"
 ADMIN = {"Authorization": "Bearer " + main.create_access_token("admin-default", None, role="admin")}
 DRIVER = {"Authorization": "Bearer " + main.create_access_token("driver-demo", "M-01")}
 
 
-def png_file(name="a.png", data=PNG, content_type="image/png"):
+def png_file(name="a.png", data=REAL_PNG, content_type="image/png"):
     return ("images", (name, data, content_type))
 
 
@@ -55,7 +61,7 @@ def test_submit_with_image_and_admin_downloads_it(client):
     image = client.get(f"/api/reports/{report['id']}/images/0", headers=ADMIN)
     assert image.status_code == 200
     assert image.headers["content-type"] == "image/png"
-    assert image.content == PNG
+    assert Image.open(io.BytesIO(image.content)).size == (4, 4)
 
 
 def test_context_fields_are_stored(client):

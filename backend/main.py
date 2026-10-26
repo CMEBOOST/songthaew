@@ -19,6 +19,7 @@ import bcrypt  # noqa: E402
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import Response  # noqa: E402
+from fastapi.concurrency import run_in_threadpool  # noqa: E402
 
 from backend.auth import (  # noqa: E402
     JWT_ALGORITHM,
@@ -49,6 +50,7 @@ from backend.reports import (  # noqa: E402
     MAX_USER_AGENT_CHARS,
     public_report,
     sniff_image_extension,
+    strip_image_metadata,
 )
 from backend.schemas import DriverLogin, DriverRegistration, LocationUpdate, VehicleStatusUpdate  # noqa: E402
 from backend.storage import Storage, StorageConflict  # noqa: E402
@@ -380,7 +382,10 @@ async def submit_report(
         extension = sniff_image_extension(content)
         if extension is None:
             raise HTTPException(status_code=422, detail="ไฟล์ที่แนบต้องเป็นรูป JPEG, PNG หรือ WebP")
-        stored_images.append((extension, content))
+        cleaned = await run_in_threadpool(strip_image_metadata, content, extension)
+        if cleaned is None:
+            raise HTTPException(status_code=422, detail="ไฟล์ที่แนบต้องเป็นรูป JPEG, PNG หรือ WebP")
+        stored_images.append((extension, cleaned))
     report_id = uuid.uuid4().hex
     storage.add_report(
         {

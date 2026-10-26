@@ -1,12 +1,18 @@
+import io
+
 import pytest
 from fake_supabase import FakeBucket, FakeSupabase
 from fastapi.testclient import TestClient
+from image_samples import SECRET, jpeg_bytes, png_bytes
+from PIL import Image
 
 from backend import main
 from backend.storage import Storage
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 JPEG = b"\xff\xd8\xff\xe0" + b"1" * 32
+REAL_PNG = png_bytes()
+REAL_JPEG = jpeg_bytes()
 ADMIN = {"Authorization": "Bearer " + main.create_access_token("admin-default", None, role="admin")}
 BUCKET = "report-images"
 
@@ -25,7 +31,7 @@ def api(storage):
     return TestClient(main.app)
 
 
-def image(name="a.png", data=PNG, content_type="image/png"):
+def image(name="a.png", data=REAL_PNG, content_type="image/png"):
     return ("images", (name, data, content_type))
 
 
@@ -53,10 +59,13 @@ def test_submit_report_without_images(api, storage):
 
 
 def test_submit_report_with_two_images_stores_objects_and_rows(api, storage):
-    response = api.post("/api/reports", data={"message": "รูป", "route_id": "M"}, files=[image(), image("b.jpg", JPEG, "image/jpeg")])
+    response = api.post("/api/reports", data={"message": "รูป", "route_id": "M"}, files=[image(), image("b.jpg", REAL_JPEG, "image/jpeg")])
     assert response.status_code == 201
     report_id = response.json()["id"]
-    assert storage.client.storage.buckets[BUCKET] == {f"{report_id}/0.png": PNG, f"{report_id}/1.jpg": JPEG}
+    objects = storage.client.storage.buckets[BUCKET]
+    assert sorted(objects) == [f"{report_id}/0.png", f"{report_id}/1.jpg"]
+    assert SECRET not in objects[f"{report_id}/1.jpg"]
+    assert Image.open(io.BytesIO(objects[f"{report_id}/1.jpg"])).size == (4, 2)
     rows = sorted(storage.client.tables["report_images"], key=lambda row: row["position"])
     assert [(row["position"], row["storage_path"], row["content_type"]) for row in rows] == [
         (0, f"{report_id}/0.png", "image/png"),
@@ -114,7 +123,7 @@ def test_image_is_served_with_nosniff_to_admin(api):
     report_id = submit_with_image(api)
     response = api.get(f"/api/reports/{report_id}/images/0", headers=ADMIN)
     assert response.status_code == 200
-    assert response.content == PNG
+    assert Image.open(io.BytesIO(response.content)).size == (4, 4)
     assert response.headers["content-type"] == "image/png"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert api.get(f"/api/reports/{report_id}/images/0").status_code == 401
