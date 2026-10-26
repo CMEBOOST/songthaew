@@ -15,9 +15,11 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
+from postgrest.types import CountMethod, ReturnMethod
 
 from backend.geometry import route_geojson_path
 from backend.reports import IMAGE_CONTENT_TYPES
+from backend.visits import summarize
 
 try:
     from supabase import Client, create_client
@@ -533,6 +535,58 @@ class Storage:
         for report_id in expired_ids:  # ids come from stored data, never from a request
             shutil.rmtree(self.uploads_dir / report_id, ignore_errors=True)
         return len(expired_ids)
+
+    def record_visit(self, day: str, visitor_id: str) -> None:
+        """Count one visit for (Thai day, anonymous visitor id)."""
+        if self.client is not None:
+            self.client.rpc("record_visit", {"p_day": day, "p_visitor": visitor_id}).execute()
+            return
+        with self._file_lock:  # hold across read-modify-write so concurrent requests do not lose counts
+            data = self._read_json()
+            if not isinstance(data.get("visits"), dict):
+                data["visits"] = {}
+            if not isinstance(data["visits"].get(day), dict):
+                data["visits"][day] = {}
+            counts = data["visits"][day]
+            if type(counts.get(visitor_id)) is not int:
+                counts[visitor_id] = 0
+            counts[visitor_id] = counts.get(visitor_id, 0) + 1
+            self._write_json(data)
+
+    def visit_summary(self, today: str) -> dict[str, Any]:
+        if self.client is not None:
+            data = self.client.rpc("visit_summary", {"p_today": today}).execute().data
+            if isinstance(data, list):
+                data = data[0] if data else None
+            if isinstance(data, dict) and data:
+                return data
+            logger.warning("visit_summary returned no data; reporting zero visits")
+            return summarize({}, today)
+        return summarize(self._read_json().get("visits", {}), today)
+
+    def purge_old_visits(self, before_day: str) -> int:
+        """Drop visit counts for days before `before_day`; returns the number of (day, visitor) entries removed."""
+        if self.client is not None:
+            result = (
+                self.client.table("daily_visitors")
+                .delete(count=CountMethod.exact, returning=ReturnMethod.minimal)
+                .lt("day", before_day)
+                .execute()
+            )
+            return result.count or 0
+        with self._file_lock:
+            data = self._read_json()
+            visits = data.get("visits")
+            if not isinstance(visits, dict):
+                return 0
+            old_days = [day for day in visits if day < before_day]
+            if not old_days:
+                return 0
+            removed = sum(len(visits[day]) for day in old_days if isinstance(visits[day], dict))  # malformed days are dropped, counted 0
+            for day in old_days:
+                del visits[day]
+            self._write_json(data)
+            return removed
 
     def _purge_closed_reports_supabase(self, before: str, limit: int) -> int:
         rows = (

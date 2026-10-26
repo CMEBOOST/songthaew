@@ -17,8 +17,9 @@ class FakeAPIError(Exception):
 
 
 class FakeResult:
-    def __init__(self, data: list[dict[str, Any]]) -> None:
+    def __init__(self, data: list[dict[str, Any]], count: int | None = None) -> None:
         self.data = data
+        self.count = count
 
 
 def reject_nul(value: Any) -> None:
@@ -44,6 +45,8 @@ class FakeQuery:
         self.ordering: tuple[str, bool] | None = None
         self.max_rows: int | None = None
         self.columns: list[str] | None = None
+        self.count_requested = False
+        self.returning = "representation"
 
     def select(self, columns: str = "*") -> "FakeQuery":
         self.action = "select"
@@ -65,8 +68,11 @@ class FakeQuery:
         self.action, self.payload, self.on_conflict = "upsert", rows, on_conflict
         return self
 
-    def delete(self) -> "FakeQuery":
+    def delete(self, *, count: Any = None, returning: Any = None) -> "FakeQuery":
         self.action = "delete"
+        self.count_requested = count is not None
+        self.returning = str(getattr(returning, "value", returning)) if returning is not None else "representation"
+        self.client.delete_calls.append({"table": self.name, "returning": self.returning, "count": count})
         return self
 
     def eq(self, column: str, value: Any) -> "FakeQuery":
@@ -175,7 +181,9 @@ class FakeQuery:
         if self.action == "delete":
             doomed = self._matching()
             self.client.tables[self.name] = [row for row in rows if not any(row is d for d in doomed)]
-            return FakeResult([copy.deepcopy(row) for row in doomed])
+            if self.returning == "minimal":
+                return FakeResult([], count=len(doomed) if self.count_requested else None)
+            return FakeResult([copy.deepcopy(row) for row in doomed], count=len(doomed) if self.count_requested else None)
         raise ValueError(self.action)
 
 
@@ -203,6 +211,14 @@ class FakeStorage:
         return FakeBucket(self.buckets.setdefault(bucket, {}))
 
 
+class FakeRpc:
+    def __init__(self, run: Callable[[], Any]) -> None:
+        self.run = run
+
+    def execute(self) -> FakeResult:
+        return FakeResult(self.run())
+
+
 class FakeSupabase:
     def __init__(
         self,
@@ -212,6 +228,37 @@ class FakeSupabase:
         self.tables: dict[str, list[dict]] = copy.deepcopy(tables) if tables else {}
         self.unique = unique or {}
         self.storage = FakeStorage()
+        self.delete_calls: list[dict] = []
 
     def table(self, name: str) -> FakeQuery:
         return FakeQuery(self, name)
+
+    def rpc(self, name: str, params: dict) -> FakeRpc:
+        required = {"record_visit": ("p_day", "p_visitor"), "visit_summary": ("p_today",)}
+        if name in required:
+            missing = [key for key in required[name] if key not in params]
+            if missing:
+                raise FakeAPIError(f"missing parameters {missing} for {name}", "400")
+        if name == "record_visit":
+            return FakeRpc(lambda: self._record_visit(params["p_day"], params["p_visitor"]))
+        if name == "visit_summary":
+            return FakeRpc(lambda: self._visit_summary(params["p_today"]))
+        raise FakeAPIError(f"function {name} not found", "404")
+
+    def _record_visit(self, day: str, visitor: str) -> None:
+        rows = self.tables.setdefault("daily_visitors", [])
+        existing = next((r for r in rows if r["day"] == day and r["visitor_id"] == visitor), None)
+        if existing is not None:
+            existing["visits"] += 1
+        else:
+            rows.append({"day": day, "visitor_id": visitor, "visits": 1,
+                         "first_seen": datetime.now(timezone.utc).isoformat()})
+        return None
+
+    def _visit_summary(self, today: str) -> dict:
+        from backend.visits import summarize
+
+        days: dict[str, dict[str, int]] = {}
+        for row in self.tables.get("daily_visitors", []):
+            days.setdefault(row["day"], {})[row["visitor_id"]] = row["visits"]
+        return summarize(days, today)

@@ -49,3 +49,19 @@ def test_retention_indexes_migration_only_creates_indexes():
     assert "if not exists" in sql
     for forbidden in ("drop ", "delete ", "truncate", "alter table"):
         assert forbidden not in sql, forbidden
+
+
+def test_visitors_migration_text():
+    sql = (Path(__file__).resolve().parent.parent / "migrations" / "003_daily_visitors.sql").read_text(encoding="utf-8").lower()
+    for fragment in (
+        "create table if not exists daily_visitors", "primary key (day, visitor_id)",
+        "enable row level security", "create or replace function record_visit",
+        "create or replace function visit_summary", "on conflict",
+        "revoke execute on function record_visit(date, uuid) from public, anon, authenticated",
+        "revoke execute on function visit_summary(date) from public, anon, authenticated",
+        "grant execute on function record_visit(date, uuid) to service_role",
+        "grant execute on function visit_summary(date) to service_role",
+    ):
+        assert fragment in sql, fragment
+    for forbidden in ("create policy", "drop table", "delete from"):
+        assert forbidden not in sql, forbidden
