@@ -70,3 +70,9 @@ as $$
     )
   );
 $$;
+
+-- Only the backend (service-role key) may call these; anon/authenticated API keys must not.
+revoke execute on function record_visit(date, uuid) from public, anon, authenticated;
+revoke execute on function visit_summary(date) from public, anon, authenticated;
+grant execute on function record_visit(date, uuid) to service_role;
+grant execute on function visit_summary(date) to service_role;

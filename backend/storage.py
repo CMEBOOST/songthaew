@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
+from postgrest.types import CountMethod, ReturnMethod
 
 from backend.geometry import route_geojson_path
 from backend.reports import IMAGE_CONTENT_TYPES
@@ -557,14 +558,22 @@ class Storage:
             data = self.client.rpc("visit_summary", {"p_today": today}).execute().data
             if isinstance(data, list):
                 data = data[0] if data else None
-            return data if isinstance(data, dict) and data else summarize({}, today)
+            if isinstance(data, dict) and data:
+                return data
+            logger.warning("visit_summary returned no data; reporting zero visits")
+            return summarize({}, today)
         return summarize(self._read_json().get("visits", {}), today)
 
     def purge_old_visits(self, before_day: str) -> int:
         """Drop visit counts for days before `before_day`; returns the number of (day, visitor) entries removed."""
         if self.client is not None:
-            deleted = self.client.table("daily_visitors").delete().lt("day", before_day).execute().data
-            return len(deleted or [])
+            result = (
+                self.client.table("daily_visitors")
+                .delete(count=CountMethod.exact, returning=ReturnMethod.minimal)
+                .lt("day", before_day)
+                .execute()
+            )
+            return result.count or 0
         with self._file_lock:
             data = self._read_json()
             visits = data.get("visits")

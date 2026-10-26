@@ -144,9 +144,26 @@ def test_supabase_purge_old_visits(sb_storage):
     assert store.purge_old_visits("2026-10-20") == 2
     assert [row["day"] for row in client.tables["daily_visitors"]] == ["2026-10-26"]
     assert store.purge_old_visits("2026-10-20") == 0
+    assert all(call["returning"] == "minimal" and call["count"] is not None for call in client.delete_calls)
 
 
 def test_fake_unknown_rpc_raises():
     with pytest.raises(FakeAPIError) as info:
         FakeSupabase().rpc("nope", {}).execute()
     assert info.value.code == "404"
+
+
+@pytest.mark.parametrize("empty", [None, {}, []])
+def test_supabase_summary_empty_rpc_warns_and_zeroes(sb_storage, caplog, empty):
+    store, client = sb_storage
+    client.rpc = lambda name, params: type("Q", (), {"execute": lambda self: type("R", (), {"data": empty})()})()
+    with caplog.at_level("WARNING"):
+        summary = store.visit_summary("2026-10-26")
+    assert summary["today"] == {"visitors": 0, "visits": 0}
+    assert "visit_summary returned no data" in caplog.text
+
+
+def test_fake_rpc_missing_param_is_400():
+    with pytest.raises(FakeAPIError) as info:
+        FakeSupabase().rpc("record_visit", {"p_day": "2026-10-26"})
+    assert info.value.code == "400"

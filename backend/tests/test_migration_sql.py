@@ -57,6 +57,10 @@ def test_visitors_migration_text():
         "create table if not exists daily_visitors", "primary key (day, visitor_id)",
         "enable row level security", "create or replace function record_visit",
         "create or replace function visit_summary", "on conflict",
+        "revoke execute on function record_visit(date, uuid) from public, anon, authenticated",
+        "revoke execute on function visit_summary(date) from public, anon, authenticated",
+        "grant execute on function record_visit(date, uuid) to service_role",
+        "grant execute on function visit_summary(date) to service_role",
     ):
         assert fragment in sql, fragment
     for forbidden in ("create policy", "drop table", "delete from"):
