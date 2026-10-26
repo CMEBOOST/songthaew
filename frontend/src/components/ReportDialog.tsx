@@ -62,7 +62,8 @@ function ReportForm({ onClose, routeId }: { onClose: () => void; routeId: string
       else accepted.push(file)
     }
     setNotice(problem)
-    if (accepted.length) setImages(current => [...current, ...accepted.map(file => ({ file, url: URL.createObjectURL(file) }))])
+    const picked = accepted.map(file => ({ file, url: URL.createObjectURL(file) }))
+    if (picked.length) setImages(current => [...current, ...picked])
   }
 
   const removeImage = (url: string) => {
