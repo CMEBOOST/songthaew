@@ -8,6 +8,8 @@ export const FAST_SPEED_KMH = 25
 export const SLOW_SPEED_KMH = 15
 export const ACCURACY_WARN_METERS = 200
 export const ACCURACY_HIDE_METERS = 1000
+// Demo vehicles move at the middle of the assumed speed range so simulated arrival times stay consistent.
+export const SIMULATION_SPEED_KMH = 20
 
 const METERS_PER_DEGREE_LAT = 111320
 
@@ -58,7 +60,7 @@ export function projectOnPath(path: Point[], point: Point): PathProjection | nul
 }
 
 export type DirectionKey = 'outbound' | 'inbound'
-export type EtaVehicle = { id: string; direction: DirectionKey; location: Point; simulated: boolean }
+export type EtaVehicle = { id: string; direction: DirectionKey; location: Point; simulated: boolean; stale?: boolean }
 export type DirectionEta =
   | {
       direction: DirectionKey
@@ -68,9 +70,13 @@ export type DirectionEta =
       vehicleId: string
       distanceMeters: number
       simulated: boolean
+      stale: boolean
     }
   | { direction: DirectionKey; status: 'none' }
-export type RouteEta = { status: 'unavailable' } | { status: 'not-nearby' } | { status: 'ok'; directions: DirectionEta[] }
+export type RouteEta =
+  | { status: 'unavailable' }
+  | { status: 'not-nearby'; nearestMeters: number }
+  | { status: 'ok'; directions: DirectionEta[] }
 
 const DIRECTIONS: DirectionKey[] = ['outbound', 'inbound']
 
@@ -85,7 +91,8 @@ export function computeRouteEta(
     return projection ? [{ direction, path, projection }] : []
   })
   if (considered.length === 0) return { status: 'unavailable' }
-  if (Math.min(...considered.map((c) => c.projection.offMeters)) > NEAR_ROUTE_METERS) return { status: 'not-nearby' }
+  const nearestMeters = Math.min(...considered.map((c) => c.projection.offMeters))
+  if (nearestMeters > NEAR_ROUTE_METERS) return { status: 'not-nearby', nearestMeters }
 
   const fastMetersPerMin = (FAST_SPEED_KMH * 1000) / 60
   const slowMetersPerMin = (SLOW_SPEED_KMH * 1000) / 60
@@ -109,14 +116,21 @@ export function computeRouteEta(
       vehicleId: best.vehicle.id,
       distanceMeters,
       simulated: best.vehicle.simulated,
+      stale: best.vehicle.stale === true,
     }
   })
   return { status: 'ok', directions }
 }
 
-export function formatEtaRange(minMinutes: number, maxMinutes: number, simulated: boolean): string {
+export function formatEtaRange(minMinutes: number, maxMinutes: number, simulated: boolean, stale = false): string {
   const range = minMinutes === maxMinutes ? `${minMinutes}` : `${minMinutes}–${maxMinutes}`
-  return `ประมาณ ${range} นาที${simulated ? ' (จำลอง)' : ''}`
+  return `ประมาณ ${range} นาที${simulated ? ' (จำลอง)' : stale ? ' (สัญญาณขาดหาย)' : ''}`
+}
+
+/** Rough distance for display: nearest 50 m under a kilometre, otherwise one decimal of a kilometre. */
+export function formatDistance(meters: number): string {
+  if (meters >= 1000) return `ประมาณ ${(Math.floor(meters / 100) / 10).toFixed(1)} กม.`
+  return `ประมาณ ${Math.max(50, Math.round(meters / 50) * 50)} ม.`
 }
 
 export function directionLabel(

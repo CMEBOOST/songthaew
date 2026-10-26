@@ -32,3 +32,34 @@ export function orientInbound(outbound: Point[], inbound: Point[]): Point[] {
   const nearEnd = squaredMeters(inbound[0], outbound[outbound.length - 1])
   return nearStart < nearEnd ? [...inbound].reverse() : inbound
 }
+
+const METERS_PER_DEGREE = 111320
+
+function segmentMeters(a: Point, b: Point): number {
+  const mx = METERS_PER_DEGREE * Math.cos((a[0] * Math.PI) / 180)
+  return Math.hypot((b[1] - a[1]) * mx, (b[0] - a[0]) * METERS_PER_DEGREE)
+}
+
+export function pathLengthMeters(points: Point[]): number {
+  let total = 0
+  for (let i = 1; i < points.length; i++) total += segmentMeters(points[i - 1], points[i])
+  return total
+}
+
+/** Point at `fraction` (0..1) of the path's length in metres, so speed does not depend on vertex spacing. */
+export function interpolateByDistance(points: Point[], fraction: number): Point | null {
+  if (points.length < 2) return null
+  const clamped = Math.min(1, Math.max(0, fraction))
+  let remaining = clamped * pathLengthMeters(points)
+  for (let i = 1; i < points.length; i++) {
+    const length = segmentMeters(points[i - 1], points[i])
+    if (remaining <= length || i === points.length - 1) {
+      const ratio = length === 0 ? 0 : Math.min(1, remaining / length)
+      const a = points[i - 1]
+      const b = points[i]
+      return [a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio]
+    }
+    remaining -= length
+  }
+  return points[points.length - 1]
+}

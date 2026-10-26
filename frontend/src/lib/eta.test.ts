@@ -3,6 +3,7 @@ import type { Point } from '../types'
 import {
   projectOnPath,
   computeRouteEta,
+  formatDistance,
   formatEtaRange,
   directionLabel,
   accuracyState,
@@ -147,6 +148,7 @@ describe('computeRouteEta', () => {
   it('not-nearby when the user is farther than 300 m from every path', () => {
     const r = computeRouteEta(GEOM, [veh('v', 'outbound', pointAlong(4000))], pointAlong(5000, 400))
     expect(r.status).toBe('not-nearby')
+    if (r.status === 'not-nearby') expect(Math.abs(r.nearestMeters - 400)).toBeLessThan(5)
   })
 
   it('none for a direction whose path is farther than 300 m even when the route is near', () => {
@@ -246,5 +248,38 @@ describe('accuracyState', () => {
     expect(accuracyState(1000)).toBe('warn')
     expect(accuracyState(1001)).toBe('hidden')
     expect(accuracyState(NaN)).toBe('hidden')
+  })
+})
+
+describe('formatEtaRange with a stale vehicle', () => {
+  it('marks a stale signal', () => expect(formatEtaRange(3, 4, false, true)).toBe('ประมาณ 3–4 นาที (สัญญาณขาดหาย)'))
+  it('simulated wins over stale', () => expect(formatEtaRange(3, 4, true, true)).toBe('ประมาณ 3–4 นาที (จำลอง)'))
+})
+
+describe('formatDistance', () => {
+  it('rounds under a kilometre to the nearest 50 m', () => {
+    expect(formatDistance(449)).toBe('ประมาณ 450 ม.')
+    expect(formatDistance(430)).toBe('ประมาณ 450 ม.')
+    expect(formatDistance(420)).toBe('ประมาณ 400 ม.')
+    expect(formatDistance(10)).toBe('ประมาณ 50 ม.')
+  })
+  it('uses kilometres from 1000 m', () => {
+    expect(formatDistance(1000)).toBe('ประมาณ 1.0 กม.')
+    expect(formatDistance(2340)).toBe('ประมาณ 2.3 กม.')
+  })
+})
+
+describe('stale vehicles', () => {
+  it('passes the stale flag of the chosen vehicle through', () => {
+    const v = { ...veh('s', 'outbound', pointAlong(4000)), stale: true }
+    const r = computeRouteEta(GEOM, [v], pointAlong(5000))
+    expect(r.status).toBe('ok')
+    if (r.status === 'ok' && r.directions[0].status === 'eta') expect(r.directions[0].stale).toBe(true)
+    else throw new Error('expected an eta')
+  })
+  it('is false for a vehicle without the flag', () => {
+    const r = computeRouteEta(GEOM, [veh('f', 'outbound', pointAlong(4000))], pointAlong(5000))
+    if (r.status === 'ok' && r.directions[0].status === 'eta') expect(r.directions[0].stale).toBe(false)
+    else throw new Error('expected an eta')
   })
 })
