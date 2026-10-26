@@ -30,6 +30,7 @@ from backend.auth import (  # noqa: E402
     require_admin,
     require_vehicle_driver,
 )
+from backend.bodylimit import ReportBodyLimit  # noqa: E402
 from backend.geometry import ROUTES_DIR, detect_direction, distance_km, route_endpoints, route_geojson_path  # noqa: E402
 from backend.ratelimit import (  # noqa: E402
     AttemptLimiter,
@@ -101,6 +102,8 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Songthaew Live API", version="0.1.0", lifespan=lifespan)
+# Added before CORS so CORS wraps it and a 413 still carries the CORS headers.
+app.add_middleware(ReportBodyLimit)
 # Local pages on any port are always allowed for development; deployed frontends go in CORS_ORIGINS.
 cors_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()]
 app.add_middleware(
@@ -379,7 +382,7 @@ def list_reports(
 
 
 @app.post("/api/reports/{report_id}/close")
-def close_report(report_id: str, _admin: str = Depends(require_admin)) -> dict[str, Any]:
+async def close_report(report_id: str, _admin: str = Depends(require_admin)) -> dict[str, Any]:
     require_reports_supported()
     report = storage.close_report(report_id)
     if report is None:

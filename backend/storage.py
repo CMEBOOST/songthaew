@@ -248,7 +248,15 @@ class Storage:
             raise HTTPException(status_code=500, detail="Backend data file is invalid") from error
 
     def _write_json(self, data: dict[str, Any]) -> None:
-        self.data_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        # Write a temp file next to the target and swap it in, so readers never see a half-written file.
+        content = json.dumps(data, ensure_ascii=False, indent=2)
+        temp_file = self.data_file.with_name(self.data_file.name + ".tmp")
+        try:
+            temp_file.write_text(content, encoding="utf-8")
+            os.replace(temp_file, self.data_file)
+        except BaseException:
+            temp_file.unlink(missing_ok=True)
+            raise
 
     @staticmethod
     def _route_from_row(row: dict[str, Any]) -> dict[str, Any]:
