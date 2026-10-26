@@ -40,3 +40,12 @@ def test_creates_private_bucket():
     stmt = sql[start:sql.index(";", start)]
     assert "report-images" in stmt
     assert "false" in stmt
+
+
+def test_retention_indexes_migration_only_creates_indexes():
+    sql = (Path(__file__).resolve().parent.parent / "migrations" / "002_retention_indexes.sql").read_text(encoding="utf-8").lower()
+    assert "vehicle_locations (recorded_at)" in sql
+    assert "reports (closed_at)" in sql
+    assert "if not exists" in sql
+    for forbidden in ("drop ", "delete ", "truncate", "alter table"):
+        assert forbidden not in sql, forbidden

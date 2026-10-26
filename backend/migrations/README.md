@@ -4,6 +4,8 @@
 2. Paste the contents of `001_schema.sql` and run it.
 3. From the repo root, with the service-role env vars set, run:
    `python -m backend.seed_supabase`
+4. Optional but recommended: paste and run `002_retention_indexes.sql` (indexes for the scheduled
+   cleanup of old GPS history and closed reports; it only creates indexes and is safe to re-run).
 
 **Warning:** `001_schema.sql` drops the existing tables (`routes`, `vehicles`,
 `drivers`, `trips`, `vehicle_locations` and the new ones) before recreating

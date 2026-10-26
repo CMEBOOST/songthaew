@@ -91,6 +91,10 @@ class FakeQuery:
         self.filters.append(lambda row: compiled.fullmatch(str(row.get(column) or "")) is not None)
         return self
 
+    def lt(self, column: str, value: Any) -> "FakeQuery":
+        self.filters.append(lambda row: row.get(column) is not None and row.get(column) < value)
+        return self
+
     def in_(self, column: str, values: list) -> "FakeQuery":
         allowed = list(values)
         self.filters.append(lambda row: row.get(column) in allowed)

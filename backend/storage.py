@@ -388,6 +388,68 @@ class Storage:
             shutil.rmtree(report_dir, ignore_errors=True)
             raise
 
+    def purge_old_locations(self, before: str, batch_size: int = 500, max_batches: int = 100) -> int:
+        """Delete GPS history recorded before `before` (an ISO timestamp); Supabase only, JSON mode keeps none.
+
+        Rows go in batches and a run is capped at batch_size * max_batches, so one pass cannot hold the database for long.
+        """
+        if self.client is None:
+            return 0
+        deleted = 0
+        for _ in range(max_batches):
+            rows = self.client.table("vehicle_locations").select("id").lt("recorded_at", before).limit(batch_size).execute().data
+            ids = [row["id"] for row in rows]
+            if not ids:
+                break
+            self.client.table("vehicle_locations").delete().in_("id", ids).execute()
+            deleted += len(ids)
+        return deleted
+
+    def purge_closed_reports(self, before: str, limit: int = 100) -> int:
+        """Delete reports closed before `before`, with their images. Open reports are never touched.
+
+        A report whose image files cannot be removed is kept for the next run instead of leaving orphan files behind.
+        """
+        if self.client is not None:
+            return self._purge_closed_reports_supabase(before, limit)
+        cutoff = datetime.fromisoformat(before)
+        data = self._read_json()
+        reports = data.get("reports", [])
+        expired = [
+            item for item in reports
+            if item["status"] == "closed" and item.get("closed_at") and datetime.fromisoformat(item["closed_at"]) < cutoff
+        ][:limit]
+        if not expired:
+            return 0
+        expired_ids = {item["id"] for item in expired}
+        data["reports"] = [item for item in reports if item["id"] not in expired_ids]
+        self._write_json(data)
+        for report_id in expired_ids:  # ids come from stored data, never from a request
+            shutil.rmtree(self.uploads_dir / report_id, ignore_errors=True)
+        return len(expired_ids)
+
+    def _purge_closed_reports_supabase(self, before: str, limit: int) -> int:
+        rows = (
+            self.client.table("reports").select("id").eq("status", "closed").lt("closed_at", before)
+            .order("closed_at").limit(limit).execute().data
+        )
+        bucket = self.client.storage.from_(REPORT_IMAGE_BUCKET)
+        deleted = 0
+        for row in rows:
+            report_id = row["id"]
+            try:
+                images = self.client.table("report_images").select("storage_path").eq("report_id", report_id).execute().data
+                paths = [image["storage_path"] for image in images]
+                if paths:
+                    bucket.remove(paths)
+                self.client.table("report_images").delete().eq("report_id", report_id).execute()
+                self.client.table("reports").delete().eq("id", report_id).execute()
+            except Exception:
+                logger.warning("Could not purge report %s; keeping it for the next run", report_id, exc_info=True)
+                continue
+            deleted += 1
+        return deleted
+
     def _add_report_supabase(self, report: dict[str, Any], images: list[tuple[str, bytes]]) -> None:
         report_id = report["id"]
         route_id = report.get("route_id") or None

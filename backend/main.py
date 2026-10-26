@@ -6,7 +6,7 @@ import os
 import re
 import uuid
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -115,16 +115,70 @@ def configure_supabase_admin(admin_pin: str | None) -> None:
         storage.ensure_admin_account(pin_hash)
 
 
+DEFAULT_LOCATION_RETENTION_DAYS = 30
+DEFAULT_REPORT_RETENTION_DAYS = 90
+RETENTION_INTERVAL_SECONDS = 6 * 60 * 60
+
+
+def retention_days(name: str, default: int) -> int:
+    """Days to keep data, from the environment; 0 turns the cleanup off, anything unusable falls back to the default."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        days = int(raw)
+    except ValueError:
+        days = -1
+    if days < 0:
+        logger.warning("%s must be a whole number of days (0 turns it off); using %d", name, default)
+        return default
+    return days
+
+
+def retention_settings() -> tuple[int, int]:
+    return (
+        retention_days("LOCATION_RETENTION_DAYS", DEFAULT_LOCATION_RETENTION_DAYS),
+        retention_days("REPORT_RETENTION_DAYS", DEFAULT_REPORT_RETENTION_DAYS),
+    )
+
+
+async def run_retention(now: datetime | None = None) -> dict[str, int]:
+    """Delete GPS history and closed reports (with images) older than the configured number of days."""
+    now = now or datetime.now(timezone.utc)
+    location_days, report_days = retention_settings()
+    result = {"locations": 0, "reports": 0}
+    jobs = (("locations", location_days, storage.purge_old_locations), ("reports", report_days, storage.purge_closed_reports))
+    for key, days, purge in jobs:
+        if days <= 0:
+            continue
+        try:
+            result[key] = await asyncio.to_thread(purge, (now - timedelta(days=days)).isoformat())
+        except Exception:
+            logger.exception("Retention cleanup of %s failed", key)
+    if any(result.values()):
+        logger.info("Retention cleanup removed %d location rows and %d closed reports", result["locations"], result["reports"])
+    return result
+
+
+async def retention_loop() -> None:
+    await asyncio.sleep(60)  # let startup finish first
+    while True:
+        await run_retention()
+        await asyncio.sleep(RETENTION_INTERVAL_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     configure_admin_account()
-    sweeper = asyncio.create_task(auto_stop_loop())
+    background = [asyncio.create_task(auto_stop_loop()), asyncio.create_task(retention_loop())]
     try:
         yield
     finally:
-        sweeper.cancel()
-        with suppress(asyncio.CancelledError):
-            await sweeper
+        for task in background:
+            task.cancel()
+        for task in background:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 app = FastAPI(title="Songthaew Live API", version="0.1.0", lifespan=lifespan)
