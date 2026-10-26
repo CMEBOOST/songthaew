@@ -18,6 +18,7 @@ from fastapi import HTTPException
 
 from backend.geometry import route_geojson_path
 from backend.reports import IMAGE_CONTENT_TYPES
+from backend.visits import summarize
 
 try:
     from supabase import Client, create_client
@@ -533,6 +534,37 @@ class Storage:
         for report_id in expired_ids:  # ids come from stored data, never from a request
             shutil.rmtree(self.uploads_dir / report_id, ignore_errors=True)
         return len(expired_ids)
+
+    def record_visit(self, day: str, visitor_id: str) -> None:
+        """Count one visit for (Thai day, anonymous visitor id)."""
+        if self.client is not None:
+            raise NotImplementedError
+        with self._file_lock:  # hold across read-modify-write so concurrent requests do not lose counts
+            data = self._read_json()
+            counts = data.setdefault("visits", {}).setdefault(day, {})
+            counts[visitor_id] = counts.get(visitor_id, 0) + 1
+            self._write_json(data)
+
+    def visit_summary(self, today: str) -> dict[str, Any]:
+        if self.client is not None:
+            raise NotImplementedError
+        return summarize(self._read_json().get("visits", {}), today)
+
+    def purge_old_visits(self, before_day: str) -> int:
+        """Drop visit counts for days before `before_day`; returns the number of (day, visitor) entries removed."""
+        if self.client is not None:
+            raise NotImplementedError
+        with self._file_lock:
+            data = self._read_json()
+            visits = data.get("visits", {})
+            old_days = [day for day in visits if day < before_day]
+            if not old_days:
+                return 0
+            removed = sum(len(visits[day]) for day in old_days)
+            for day in old_days:
+                del visits[day]
+            self._write_json(data)
+            return removed
 
     def _purge_closed_reports_supabase(self, before: str, limit: int) -> int:
         rows = (
