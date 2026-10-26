@@ -7,6 +7,7 @@ import { useRouteGeometries } from '../hooks/useRouteGeometries'
 import { interpolateByDistance, pathLengthMeters, routeStops } from '../lib/geo'
 import { SIMULATION_SPEED_KMH } from '../lib/eta'
 import { RouteEta } from '../components/RouteEta'
+import { describeLocationFailure } from '../lib/locationFailure'
 import { accuracyState } from '../lib/eta'
 import type { EtaVehicle } from '../lib/eta'
 import { MapViewport, RouteGeometry } from '../components/map'
@@ -52,8 +53,8 @@ export default function UserPage() {
       setLocationStatus(accuracyState(position.coords.accuracy) === 'hidden' ? 'ตำแหน่งของคุณคลาดเคลื่อนมาก ลองอัปเดตอีกครั้ง' : `พบตำแหน่งแล้ว (คลาดเคลื่อน ±${Math.round(position.coords.accuracy)} ม.)`)
       setLocationLoading(false)
     }, locationError => {
-      setLocationStatus(({ 1: 'ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง', 2: 'ไม่สามารถระบุตำแหน่งได้', 3: 'ค้นหาตำแหน่งใช้เวลานานเกินไป' } as Record<number, string>)[locationError.code] || 'เกิดข้อผิดพลาดในการค้นหา')
       setLocationLoading(false)
+      void describeLocationFailure(locationError.code).then(setLocationStatus)
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: allowCached ? 30000 : 0 })
   }
   useEffect(() => {

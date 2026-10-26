@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { API, getJson } from '../lib/api'
 import { createLatestSender } from '../lib/latestSender'
+import { describeLocationFailure } from '../lib/locationFailure'
 import { loadSession } from '../lib/session'
 import { useLogout } from '../hooks/useLogout'
 import { useTransitData } from '../hooks/useTransitData'
@@ -97,7 +98,7 @@ export default function DriverPage() {
         setWatchId(null)
         const hadFix = latestPosition.current !== null
         latestPosition.current = null
-        setError('กรุณาอนุญาต Location แล้วกดเริ่มใหม่')
+        void describeLocationFailure(gpsError.code).then(text => setError(`${text} แล้วกดเริ่มใหม่`))
         setMessage('ยังไม่ได้เริ่มงาน')
         if (hadFix) sendStatus('offline').catch(() => undefined)
       }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 })
