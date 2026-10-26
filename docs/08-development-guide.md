@@ -38,7 +38,16 @@ py -m pip install -r backend\requirements-dev.txt
 py -m pytest -q
 ```
 
-ชุดทดสอบครอบคลุม login ตาม role, ฟีเจอร์แจ้งปัญหา (รวม 413 ของ body ใหญ่) และ rate limit ส่วนโหมด Supabase ทดสอบด้วย fake client ในหน่วยความจำ (`backend/tests/fake_supabase.py`) ไม่ได้ทดสอบกับ Supabase จริง
+ฝั่ง Frontend ใช้ `vitest` (devDependency) ทดสอบการคำนวณเวลารถมาถึงใน `frontend/src/lib/eta.ts`:
+
+```powershell
+Set-Location frontend
+npm test
+```
+
+`npm test` รัน `vitest run`
+
+ชุดทดสอบ Backend ครอบคลุม login ตาม role, ฟีเจอร์แจ้งปัญหา (รวม 413 ของ body ใหญ่) และ rate limit ส่วนโหมด Supabase ทดสอบด้วย fake client ในหน่วยความจำ (`backend/tests/fake_supabase.py`) ไม่ได้ทดสอบกับ Supabase จริง
 
 ## บัญชี dev และ ADMIN_PIN
 
