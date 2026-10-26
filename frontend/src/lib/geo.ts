@@ -13,7 +13,7 @@ export function interpolate(points: Point[], progress: number): Point | null {
 export function routeStops(route: RouteData, geometry: Point[]): Stop[] {
   if (geometry.length < 2) return []
   return [
-    { name: `ต้นทาง • ${route.id === 'M' ? 'ขนส่งอุบลราชธานี' : route.name}`, position: geometry[0] },
-    { name: `ปลายทาง • ${route.id === 'M' ? 'มหาวิทยาลัยอุบลราชธานี' : route.name}`, position: geometry[geometry.length - 1] },
+    { name: `ต้นทาง • ${route.origin_name ?? route.name}`, position: geometry[0] },
+    { name: `ปลายทาง • ${route.destination_name ?? route.name}`, position: geometry[geometry.length - 1] },
   ]
 }

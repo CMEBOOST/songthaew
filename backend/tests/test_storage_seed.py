@@ -50,3 +50,15 @@ def test_invalid_runtime_file_is_500(tmp_path):
 
     assert error.value.status_code == 500
     assert error.value.detail == "Backend data file is invalid"
+
+
+def test_seed_routes_have_endpoint_names():
+    from pathlib import Path
+
+    seed_path = Path(__file__).resolve().parents[1] / "data" / "seed.json"
+    routes = {r["id"]: r for r in json.loads(seed_path.read_text(encoding="utf-8"))["routes"]}
+    assert routes["M"]["origin_name"] == "ขนส่งอุบลราชธานี"
+    assert routes["M"]["destination_name"] == "มหาวิทยาลัยอุบลราชธานี"
+    for rid in ("7", "3"):
+        assert "origin_name" in routes[rid] and routes[rid]["origin_name"] is None
+        assert "destination_name" in routes[rid] and routes[rid]["destination_name"] is None

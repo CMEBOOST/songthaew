@@ -6,7 +6,9 @@
       "label": "ขนส่งอุบลราชธานี - มหาวิทยาลัยอุบลราชธานี",
       "color": "#f20d1b",
       "outbound_file": "ไฟล์เส้นทาง/route-mor-daeng-outbound.geojson",
-      "inbound_file": "ไฟล์เส้นทาง/route-mor-daeng-inbound.geojson"
+      "inbound_file": "ไฟล์เส้นทาง/route-mor-daeng-inbound.geojson",
+      "origin_name": "ขนส่งอุบลราชธานี",
+      "destination_name": "มหาวิทยาลัยอุบลราชธานี"
     },
     {
       "id": "7",
@@ -14,7 +16,9 @@
       "label": "เส้นทางสาย 7",
       "color": "#70269a",
       "outbound_file": "ไฟล์เส้นทาง/route-7-outbound.geojson",
-      "inbound_file": null
+      "inbound_file": null,
+      "origin_name": null,
+      "destination_name": null
     },
     {
       "id": "3",
@@ -22,7 +26,9 @@
       "label": "เส้นทางสาย 3",
       "color": "#ec4899",
       "outbound_file": "ไฟล์เส้นทาง/route-3-outbound.geojson",
-      "inbound_file": "ไฟล์เส้นทาง/route-3-inbound.geojson"
+      "inbound_file": "ไฟล์เส้นทาง/route-3-inbound.geojson",
+      "origin_name": null,
+      "destination_name": null
     }
   ],
   "vehicles": [

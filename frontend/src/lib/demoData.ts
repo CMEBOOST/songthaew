@@ -1,7 +1,7 @@
 import type { RouteData, Vehicle } from '../types'
 
 export const demoRoutes: RouteData[] = [
-  { id: 'M', name: 'สาย มอ แดง', label: 'ขนส่งอุบลราชธานี - มหาวิทยาลัยอุบลราชธานี', color: '#f20d1b', outbound_file: 'route-mor-daeng-outbound.geojson', inbound_file: 'route-mor-daeng-inbound.geojson' },
+  { id: 'M', name: 'สาย มอ แดง', label: 'ขนส่งอุบลราชธานี - มหาวิทยาลัยอุบลราชธานี', color: '#f20d1b', origin_name: 'ขนส่งอุบลราชธานี', destination_name: 'มหาวิทยาลัยอุบลราชธานี', outbound_file: 'route-mor-daeng-outbound.geojson', inbound_file: 'route-mor-daeng-inbound.geojson' },
   { id: '7', name: 'สาย 7', label: 'เส้นทางสาย 7', color: '#70269a', outbound_file: 'route-7-outbound.geojson' },
 ]
 export const demoVehicles: Vehicle[] = [
