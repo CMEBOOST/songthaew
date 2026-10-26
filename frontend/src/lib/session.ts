@@ -30,3 +30,17 @@ export function loadSession(): Session | null {
 export function homePath(role: Role): '/driver' | '/admin' {
   return role === 'admin' ? '/admin' : '/driver'
 }
+
+const NOTICE_KEY = 'songthaew.notice'
+
+export function setNotice(text: string): void {
+  try { sessionStorage.setItem(NOTICE_KEY, text) } catch { /* storage unavailable */ }
+}
+
+export function peekNotice(): string {
+  try { return sessionStorage.getItem(NOTICE_KEY) ?? '' } catch { return '' }
+}
+
+export function clearNotice(): void {
+  try { sessionStorage.removeItem(NOTICE_KEY) } catch { /* storage unavailable */ }
+}

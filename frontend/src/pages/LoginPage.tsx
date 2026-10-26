@@ -1,17 +1,16 @@
-import { useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { API } from '../lib/api'
-import { homePath, loadSession, saveSession } from '../lib/session'
+import { clearNotice, homePath, loadSession, peekNotice, saveSession } from '../lib/session'
 import { useTransitData } from '../hooks/useTransitData'
 import { SimplePage } from '../components/SimplePage'
 
 export default function LoginPage() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [message, setMessage] = useState('ยังไม่ได้เข้าสู่ระบบ')
-  const location = useLocation()
   const navigate = useNavigate()
-  const notice = (location.state as { notice?: string } | null)?.notice ?? ''
-  const [error, setError] = useState(notice)
+  const [error, setError] = useState(peekNotice)
+  useEffect(() => { clearNotice() }, [])
   const [username, setUsername] = useState('')
   const [pin, setPin] = useState('')
   const [registerPin, setRegisterPin] = useState('')
