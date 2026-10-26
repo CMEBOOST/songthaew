@@ -167,5 +167,5 @@ def test_stop_vehicle_trips_closes_running_trips_for_any_driver(tmp_path):
     assert update[1]["stopped_at"]
     assert ("eq", "vehicle_id", "M-01") in calls
     assert ("eq", "status", "running") in calls
-    assert not any(call[0] == "eq" and call[1] == "driver_id" for call in calls)
+    assert not any(call[0] == "eq" and call[1] == "account_id" for call in calls)
     assert calls[-1] == ("execute",)

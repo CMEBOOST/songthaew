@@ -289,22 +289,39 @@ class Storage:
         self.client.table("vehicles").update(self._vehicle_to_row(vehicle)).eq("id", vehicle["id"]).execute()
 
     def start_trip(self, vehicle_id: str, driver_id: str) -> str | None:
+        """Return the vehicle's running trip, opening one for the account if none exists.
+
+        `driver_id` is the account id. One running trip per vehicle is enforced by a
+        partial unique index, so a concurrent start gets the existing trip back.
+        """
         if self.client is None:
             return None
-        active = self.client.table("trips").select("id").eq("vehicle_id", vehicle_id).eq("driver_id", driver_id).eq("status", "running").limit(1).execute()
-        if active.data:
-            return active.data[0]["id"]
-        result = self.client.table("trips").insert({
-            "vehicle_id": vehicle_id,
-            "driver_id": driver_id,
-            "status": "running",
-        }).execute()
+        running = self._running_trip_id(vehicle_id)
+        if running:
+            return running
+        try:
+            result = self.client.table("trips").insert({
+                "vehicle_id": vehicle_id,
+                "account_id": driver_id,
+                "status": "running",
+            }).execute()
+        except Exception as error:
+            if not is_unique_violation(error):
+                raise
+            running = self._running_trip_id(vehicle_id)
+            if running:
+                return running
+            raise
         return result.data[0]["id"]
+
+    def _running_trip_id(self, vehicle_id: str) -> str | None:
+        result = self.client.table("trips").select("id").eq("vehicle_id", vehicle_id).eq("status", "running").limit(1).execute()
+        return result.data[0]["id"] if result.data else None
 
     def active_trip(self, vehicle_id: str, driver_id: str) -> str | None:
         if self.client is None:
             return None
-        result = self.client.table("trips").select("id").eq("vehicle_id", vehicle_id).eq("driver_id", driver_id).eq("status", "running").limit(1).execute()
+        result = self.client.table("trips").select("id").eq("vehicle_id", vehicle_id).eq("account_id", driver_id).eq("status", "running").limit(1).execute()
         return result.data[0]["id"] if result.data else None
 
     def stop_trips(self, vehicle_id: str, driver_id: str) -> None:
@@ -312,7 +329,7 @@ class Storage:
             self.client.table("trips").update({
                 "status": "stopped",
                 "stopped_at": datetime.now(timezone.utc).isoformat(),
-            }).eq("vehicle_id", vehicle_id).eq("driver_id", driver_id).eq("status", "running").execute()
+            }).eq("vehicle_id", vehicle_id).eq("account_id", driver_id).eq("status", "running").execute()
 
     def stop_vehicle_trips(self, vehicle_id: str) -> None:
         """Close every running trip of a vehicle whatever driver opened it (used by auto-stop)."""
