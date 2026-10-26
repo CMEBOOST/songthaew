@@ -63,3 +63,24 @@ def test_concurrent_records_do_not_lose_counts(storage):
     for thread in threads:
         thread.join()
     assert storage._read_json()["visits"]["2026-10-26"]["v1"] == 400
+
+
+@pytest.mark.parametrize("bad", [[], None, "x", 3])
+def test_malformed_visits_value_is_safe(storage, bad):
+    import json
+    storage.data_file.write_text(json.dumps({"routes": [], "vehicles": [], "drivers": [], "visits": bad}), encoding="utf-8")
+    before = storage.data_file.read_bytes()
+    summary = storage.visit_summary("2026-10-26")
+    assert summary["last30"] == {"visitors": 0, "visits": 0}
+    assert len(summary["daily"]) == 14
+    assert storage.purge_old_visits("2026-10-20") == 0
+    assert storage.data_file.read_bytes() == before
+
+
+def test_purge_handles_non_dict_day_values(storage):
+    # A malformed old day is removed but counts as 0 entries; a malformed recent day is kept.
+    import json
+    visits = {"2026-10-01": ["junk"], "2026-10-02": {"v1": 1}, "2026-10-25": None}
+    storage.data_file.write_text(json.dumps({"routes": [], "vehicles": [], "drivers": [], "visits": visits}), encoding="utf-8")
+    assert storage.purge_old_visits("2026-10-20") == 1
+    assert storage._read_json()["visits"] == {"2026-10-25": None}

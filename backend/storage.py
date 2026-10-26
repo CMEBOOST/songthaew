@@ -541,7 +541,13 @@ class Storage:
             raise NotImplementedError
         with self._file_lock:  # hold across read-modify-write so concurrent requests do not lose counts
             data = self._read_json()
-            counts = data.setdefault("visits", {}).setdefault(day, {})
+            if not isinstance(data.get("visits"), dict):
+                data["visits"] = {}
+            if not isinstance(data["visits"].get(day), dict):
+                data["visits"][day] = {}
+            counts = data["visits"][day]
+            if type(counts.get(visitor_id)) is not int:
+                counts[visitor_id] = 0
             counts[visitor_id] = counts.get(visitor_id, 0) + 1
             self._write_json(data)
 
@@ -556,11 +562,13 @@ class Storage:
             raise NotImplementedError
         with self._file_lock:
             data = self._read_json()
-            visits = data.get("visits", {})
+            visits = data.get("visits")
+            if not isinstance(visits, dict):
+                return 0
             old_days = [day for day in visits if day < before_day]
             if not old_days:
                 return 0
-            removed = sum(len(visits[day]) for day in old_days)
+            removed = sum(len(visits[day]) for day in old_days if isinstance(visits[day], dict))  # malformed days are dropped, counted 0
             for day in old_days:
                 del visits[day]
             self._write_json(data)

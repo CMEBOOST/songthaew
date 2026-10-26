@@ -93,3 +93,26 @@ def test_summarize_month_and_year_boundaries():
     assert days[-2] == "2026-03-01"
     assert days[-3] == "2026-02-28"
     assert summarize({}, "2026-01-03")["daily"][0]["day"] == "2025-12-21"
+
+
+def test_summarize_ignores_bad_counts():
+    day = {"good": 2, "s": "x", "n": None, "t": True, "neg": -3, "zero": 0, "f": 2.5}
+    result = summarize({TODAY: day}, TODAY)
+    assert result["today"] == {"visitors": 1, "visits": 2}
+    assert result["daily"][-1] == {"day": TODAY, "visitors": 1, "visits": 2}
+
+
+@pytest.mark.parametrize("bad", [[1, 2], None, "oops", 5])
+def test_summarize_ignores_non_dict_days(bad):
+    result = summarize({TODAY: bad, ago(TODAY, 1): {"a": 1}}, TODAY)
+    assert result["today"] == {"visitors": 0, "visits": 0}
+    assert result["last7"] == {"visitors": 1, "visits": 1}
+
+
+def test_summarize_does_not_mutate_input():
+    import copy
+    days = fixture_days()
+    days[ago(TODAY, 3)] = {"x": "bad", "y": None}
+    snapshot = copy.deepcopy(days)
+    summarize(days, TODAY)
+    assert days == snapshot
