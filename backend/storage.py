@@ -84,8 +84,19 @@ def use_http1(client: Any) -> None:
 
 
 class Storage:
-    def __init__(self, data_file: Path, seed_file: Path | None = None, uploads_dir: Path | None = None, client: Client | None = None) -> None:
+    def __init__(
+        self,
+        data_file: Path,
+        seed_file: Path | None = None,
+        uploads_dir: Path | None = None,
+        client: Client | None = None,
+        cache_seconds: float = 0,
+    ) -> None:
         self.data_file = data_file
+        # Routes and their geometry change rarely, so Supabase answers for them are kept this long (0 = never cache).
+        self.cache_seconds = cache_seconds
+        self._cache: dict[Any, tuple[float, Any]] = {}
+        self._cache_lock = threading.Lock()
         # Requests run in a thread pool; on Windows a read that overlaps the file swap of a write fails, so one lock covers both.
         self._file_lock = threading.RLock()
         self.seed_file = seed_file
@@ -108,6 +119,44 @@ class Storage:
         client = create_client(url, key)
         use_http1(client)
         return client
+
+    def _cached(self, key: Any, loader: Any) -> Any:
+        """Supabase only: reuse a recent answer. Callers must treat what they get back as read-only."""
+        if self.client is None or self.cache_seconds <= 0:
+            return loader()
+        now = time.monotonic()
+        with self._cache_lock:
+            hit = self._cache.get(key)
+        if hit is not None and hit[0] > now:
+            return hit[1]
+        value = loader()
+        with self._cache_lock:
+            self._cache[key] = (now + self.cache_seconds, value)
+        return value
+
+    def list_routes(self) -> list[dict[str, Any]]:
+        if self.client is None:
+            return self._read_json()["routes"]
+        rows = lambda: self.client.table("routes").select("id,name,label,color,origin_name,destination_name").execute().data or []  # noqa: E731
+        return self._cached("routes", lambda: [self._route_from_row(row) for row in rows()])
+
+    def get_route(self, route_id: str) -> dict[str, Any] | None:
+        return next((route for route in self.list_routes() if route["id"] == route_id), None)
+
+    def list_vehicles(self) -> list[dict[str, Any]]:
+        if self.client is None:
+            return self._read_json()["vehicles"]
+        rows = self.client.table("vehicles").select("*").execute().data or []
+        return [self._vehicle_from_row(row) for row in rows]
+
+    def get_vehicle(self, vehicle_id: str) -> dict[str, Any] | None:
+        """One vehicle by exact id, without reading the others."""
+        if self.client is None:
+            return next((item for item in self._read_json()["vehicles"] if item["id"] == vehicle_id), None)
+        if "\x00" in vehicle_id:
+            return None
+        rows = self.client.table("vehicles").select("*").eq("id", vehicle_id).limit(1).execute().data
+        return self._vehicle_from_row(rows[0]) if rows else None
 
     def read(self) -> dict[str, Any]:
         if self.client is None:
@@ -141,8 +190,11 @@ class Storage:
 
     def route_geometry(self, route_id: str, direction: str) -> dict[str, Any] | None:
         if self.client is not None:
-            result = self.client.table("route_paths").select("geojson").eq("route_id", route_id).eq("direction", direction).limit(1).execute()
-            return result.data[0]["geojson"] if result.data else None
+            def load() -> dict[str, Any] | None:
+                result = self.client.table("route_paths").select("geojson").eq("route_id", route_id).eq("direction", direction).limit(1).execute()
+                return result.data[0]["geojson"] if result.data else None
+
+            return self._cached(("geometry", route_id, direction), load)
         route = next((item for item in self._read_json()["routes"] if item["id"] == route_id), None)
         file_name = route.get(f"{direction}_file") if route else None
         path = route_geojson_path(file_name) if file_name else None

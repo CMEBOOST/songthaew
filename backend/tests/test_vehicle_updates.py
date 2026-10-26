@@ -55,14 +55,14 @@ def setup(tmp_path, monkeypatch):
 
 def stale_read(client, monkeypatch):
     """The handler reads, then another request takes M-02 offline before the handler writes."""
-    real = main.read_data
+    real = main.storage.get_vehicle
 
-    def read_then_race():
-        data = real()
+    def read_then_race(vehicle_id):
+        vehicle = real(vehicle_id)
         next(row for row in client.tables["vehicles"] if row["id"] == "M-02")["status"] = "offline"
-        return data
+        return vehicle
 
-    monkeypatch.setattr(main, "read_data", read_then_race)
+    monkeypatch.setattr(main.storage, "get_vehicle", read_then_race)
 
 
 def test_location_update_touches_only_its_vehicle(setup):

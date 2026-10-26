@@ -60,7 +60,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(__file__).resolve().parent / "data"
 SEED_FILE = DATA_DIR / "seed.json"
 RUNTIME_FILE = DATA_DIR / "runtime.json"
-storage = Storage(RUNTIME_FILE, SEED_FILE)
+storage = Storage(RUNTIME_FILE, SEED_FILE, cache_seconds=60)
 # Looked up through the module global on every call so a replaced storage (tests) is honoured.
 configure_account_lookup(lambda account_id: storage.account_state(account_id))
 
@@ -238,7 +238,7 @@ def public_vehicle(vehicle: dict[str, Any]) -> dict[str, Any]:
 async def sweep_expired_vehicles() -> list[str]:
     """Take running vehicles that stopped reporting offline, close their trips and tell clients."""
     stopped: list[str] = []
-    for vehicle in read_data()["vehicles"]:
+    for vehicle in storage.list_vehicles():
         age_seconds = seconds_since_update(vehicle)
         if vehicle["status"] != "running" or age_seconds is None or age_seconds <= AUTO_STOP_SECONDS:
             continue
@@ -272,13 +272,12 @@ def health() -> dict[str, str]:
 
 @app.get("/api/routes")
 def list_routes() -> list[dict[str, Any]]:
-    return read_data()["routes"]
+    return storage.list_routes()
 
 
 @app.get("/api/routes/{route_id}/geometry/{direction}")
 def route_geometry(route_id: str, direction: Literal["outbound", "inbound"]) -> dict[str, Any]:
-    route = next((item for item in read_data()["routes"] if item["id"] == route_id), None)
-    if route is None:
+    if storage.get_route(route_id) is None:
         raise HTTPException(status_code=404, detail="Route not found")
     geometry = storage.route_geometry(route_id, direction)
     if geometry is None:
@@ -288,7 +287,7 @@ def route_geometry(route_id: str, direction: Literal["outbound", "inbound"]) -> 
 
 @app.get("/api/vehicles")
 def list_vehicles() -> list[dict[str, Any]]:
-    vehicles = read_data()["vehicles"]
+    vehicles = storage.list_vehicles()
     return [
         {**vehicle, "connection_state": vehicle_connection_state(vehicle)}
         for vehicle in vehicles
@@ -297,11 +296,10 @@ def list_vehicles() -> list[dict[str, Any]]:
 
 @app.post("/api/vehicles/{vehicle_id}/location")
 async def update_location(vehicle_id: str, update: LocationUpdate, driver_id: str = Depends(require_vehicle_driver)) -> dict[str, Any]:
-    data = read_data()
-    vehicle = next((item for item in data["vehicles"] if item["id"] == vehicle_id), None)
+    vehicle = storage.get_vehicle(vehicle_id)
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
-    route = next((item for item in data["routes"] if item["id"] == vehicle["route_id"]), None)
+    route = storage.get_route(vehicle["route_id"])
     if route is None:
         raise HTTPException(status_code=500, detail="Vehicle route is missing")
     vehicle["direction"] = detect_direction(
@@ -322,8 +320,7 @@ async def update_location(vehicle_id: str, update: LocationUpdate, driver_id: st
 
 @app.post("/api/vehicles/{vehicle_id}/status")
 async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate, driver_id: str = Depends(require_vehicle_driver)) -> dict[str, Any]:
-    data = read_data()
-    vehicle = next((item for item in data["vehicles"] if item["id"] == vehicle_id), None)
+    vehicle = storage.get_vehicle(vehicle_id)
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
     if vehicle["status"] != update.status:
@@ -344,15 +341,14 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
     ip = client_ip(request)
     reject_if_limited(registrations_by_ip.retry_after(ip))
     registrations_by_ip.record(ip)
-    data = read_data()
     if storage.driver_exists(registration.username):
         raise HTTPException(status_code=409, detail="ชื่อผู้ใช้นี้ถูกใช้แล้ว")
-    route = next((item for item in data["routes"] if item["id"] == registration.route_id), None)
+    route = storage.get_route(registration.route_id)
     if route is None:
         raise HTTPException(status_code=404, detail="ไม่พบสายรถที่เลือก")
     if storage.vehicle_driver_exists(registration.vehicle_id):
         raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว")
-    vehicle = next((item for item in data["vehicles"] if item["id"].lower() == registration.vehicle_id.lower()), None)
+    vehicle = next((item for item in storage.list_vehicles() if item["id"].lower() == registration.vehicle_id.lower()), None)
     new_vehicle = None
     if vehicle is None:
         vehicle = new_vehicle = {
