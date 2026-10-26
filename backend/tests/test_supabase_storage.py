@@ -2,6 +2,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from accounts_helper import DRIVER_ID, add_account, bearer
 from fake_supabase import FakeSupabase
 
 from backend import main
@@ -93,7 +94,8 @@ def test_update_location_without_route_path_returns_invalid_geometry_500(storage
 
     monkeypatch.setattr(main, "storage", storage)
     storage.client.tables["route_paths"].clear()
-    headers = {"Authorization": f"Bearer {main.create_access_token('driver-demo', 'M-01')}"}
+    add_account(storage.client, DRIVER_ID, vehicle_id="M-01")
+    headers = bearer(DRIVER_ID, "M-01")
     response = TestClient(main.app).post(
         "/api/vehicles/M-01/location", json={"latitude": 15.0, "longitude": 104.0}, headers=headers
     )

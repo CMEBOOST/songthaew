@@ -1,6 +1,7 @@
 import io
 
 import pytest
+from accounts_helper import ADMIN_ID, add_account, bearer
 from fake_supabase import FakeBucket, FakeSupabase
 from fastapi.testclient import TestClient
 from image_samples import SECRET, jpeg_bytes, png_bytes
@@ -13,13 +14,14 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 JPEG = b"\xff\xd8\xff\xe0" + b"1" * 32
 REAL_PNG = png_bytes()
 REAL_JPEG = jpeg_bytes()
-ADMIN = {"Authorization": "Bearer " + main.create_access_token("admin-default", None, role="admin")}
+ADMIN = bearer(ADMIN_ID, None, role="admin")
 BUCKET = "report-images"
 
 
 @pytest.fixture
 def storage(tmp_path, monkeypatch):
     client = FakeSupabase({"routes": [{"id": "M", "name": "Mor", "label": "L", "color": "#f00"}]})
+    add_account(client, ADMIN_ID, role="admin")
     supabase_storage = Storage(tmp_path / "unused.json", client=client)
     monkeypatch.setattr(main, "storage", supabase_storage)
     main.reports_by_ip.hits.clear()

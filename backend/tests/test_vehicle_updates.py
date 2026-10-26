@@ -1,4 +1,5 @@
 import pytest
+from accounts_helper import add_account
 from fake_supabase import FakeSupabase
 from fastapi.testclient import TestClient
 
@@ -8,8 +9,11 @@ from backend.storage import Storage
 TRACE = {"latitude": 15.1, "longitude": 104.9}
 
 
+ACCOUNTS = {"M-01": "00000000-0000-4000-8000-000000000001", "M-02": "00000000-0000-4000-8000-000000000002"}
+
+
 def token(vehicle_id):
-    return {"Authorization": "Bearer " + main.create_access_token("acc-" + vehicle_id, vehicle_id)}
+    return {"Authorization": "Bearer " + main.create_access_token(ACCOUNTS[vehicle_id], vehicle_id)}
 
 
 def vehicle_row(vehicle_id):
@@ -25,6 +29,8 @@ def setup(tmp_path, monkeypatch):
         "route_paths": [{"route_id": "M", "direction": "outbound", "geojson": {
             "type": "Feature", "geometry": {"type": "LineString", "coordinates": [[104.8, 15.0], [104.95, 15.2]]}}}],
     })
+    for vehicle_id, account_id in ACCOUNTS.items():
+        add_account(client, account_id, vehicle_id=vehicle_id)
     storage = Storage(tmp_path / "unused.json", client=client)
     monkeypatch.setattr(main, "storage", storage)
     original = client.table

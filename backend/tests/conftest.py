@@ -11,10 +11,18 @@ os.environ["JWT_SECRET"] = "test-secret-test-secret-test-secret"
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import main
+from backend import auth, main
 from backend.storage import Storage
 
 SEED_DATA = Path(main.__file__).resolve().parent / "data" / "seed.json"
+
+
+@pytest.fixture(autouse=True)
+def fresh_account_cache():
+    # Account checks are cached per process; a cached answer must never leak from one test into the next.
+    auth.clear_account_cache()
+    yield
+    auth.clear_account_cache()
 
 
 @pytest.fixture

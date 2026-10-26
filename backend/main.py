@@ -26,6 +26,7 @@ from backend.auth import (  # noqa: E402
     JWT_SECRET,
     TOKEN_TTL,
     bearer,
+    configure_account_lookup,
     create_access_token,
     require_admin,
     require_vehicle_driver,
@@ -60,6 +61,8 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 SEED_FILE = DATA_DIR / "seed.json"
 RUNTIME_FILE = DATA_DIR / "runtime.json"
 storage = Storage(RUNTIME_FILE, SEED_FILE)
+# Looked up through the module global on every call so a replaced storage (tests) is honoured.
+configure_account_lookup(lambda account_id: storage.account_state(account_id))
 
 # A running vehicle that sends nothing for this long is taken offline. The driver page sends a
 # heartbeat every 10 s, so only a closed or suspended page goes silent this long.

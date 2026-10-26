@@ -7,6 +7,7 @@ import re
 import shutil
 import tempfile
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -135,6 +136,23 @@ class Storage:
             "status": account.get("status") or "active",
             "vehicle_id": vehicle.data[0]["id"] if vehicle.data else None,
         }
+
+    def account_state(self, account_id: str) -> dict[str, Any] | None:
+        """Current {"status", "role", "vehicle_id"} of an account, or None when it does not exist (used to check tokens)."""
+        if self.client is None:
+            item = next((d for d in self._read_json()["drivers"] if str(d.get("id")) == account_id), None)
+            if item is None:
+                return None
+            return {"status": item.get("status", "active"), "role": item.get("role", "driver"), "vehicle_id": item.get("vehicle_id")}
+        try:
+            normalised = str(uuid.UUID(account_id))  # a malformed id must not reach the uuid column
+        except ValueError:
+            return None
+        rows = self.client.table("accounts").select("status,role").eq("id", normalised).limit(1).execute().data
+        if not rows:
+            return None
+        vehicle = self.client.table("vehicles").select("id").eq("account_id", normalised).limit(1).execute().data
+        return {"status": rows[0]["status"], "role": rows[0]["role"], "vehicle_id": vehicle[0]["id"] if vehicle else None}
 
     def driver_exists(self, username: str) -> bool:
         return self.find_driver(username) is not None
