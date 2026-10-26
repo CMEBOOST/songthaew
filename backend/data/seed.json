@@ -15,6 +15,14 @@
       "color": "#70269a",
       "outbound_file": "ไฟล์เส้นทาง/route-7-outbound.geojson",
       "inbound_file": null
+    },
+    {
+      "id": "3",
+      "name": "สาย 3",
+      "label": "เส้นทางสาย 3",
+      "color": "#ec4899",
+      "outbound_file": "ไฟล์เส้นทาง/route-3-outbound.geojson",
+      "inbound_file": "ไฟล์เส้นทาง/route-3-inbound.geojson"
     }
   ],
   "vehicles": [
@@ -45,6 +53,22 @@
     {
       "id": "7-02",
       "route_id": "7",
+      "direction": "inbound",
+      "status": "running",
+      "location": null,
+      "last_updated": null
+    },
+    {
+      "id": "3-01",
+      "route_id": "3",
+      "direction": "outbound",
+      "status": "running",
+      "location": null,
+      "last_updated": null
+    },
+    {
+      "id": "3-02",
+      "route_id": "3",
       "direction": "inbound",
       "status": "running",
       "location": null,
