@@ -36,10 +36,10 @@ nav button:hover { color: #3366ed; background: #fff; }
 .rp-device { color: #7d899f; font-weight: 400; overflow-wrap: anywhere; }
 .rp-message { margin: 0; color: #17233f; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .rp-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
-.rp-thumb { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; border: 1px solid #e5eaf2; background: #eef2f8; display: block; }
+.rp-thumb-btn { padding: 0; border: 0; background: none; border-radius: 8px; line-height: 0; cursor: pointer; }.rp-thumb-btn:disabled { cursor: default; }.rp-thumb { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; border: 1px solid #e5eaf2; background: #eef2f8; display: block; }
 .rp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.rp-actions button { min-height: 40px; font-size: 13px; font-weight: 600; }
+.rp-actions button { width: auto; min-height: 40px; font-size: 13px; font-weight: 600; }
 .rp-actions button:disabled { opacity: 0.6; cursor: not-allowed; }
 .rp-empty { margin: 8px 0; text-align: center; }
 @media (max-width: 600px) { .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .admin-stats > div { padding: 12px 10px; } .admin-tabs .tab { padding: 10px 8px; font-size: 13px; min-height: 44px; } .rp-pill { min-height: 44px; } .rp-actions button { min-height: 44px; flex: 1 1 auto; } .rp-card { padding: 12px; } }
-@media (max-width: 760px) { .topbar .brand { flex: 0 0 auto; font-size: 15px; }.topbar .profile, .topbar .connection:not(.error) { display: none; }.topbar .connection.error { flex: 1 1 0; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }.topbar .connection.error + .report-button { margin-left: 0; } }
+@media (max-width: 760px) { .topbar .brand { flex: 0 0 auto; font-size: 15px; }.topbar .profile, .topbar .connection:not(.error) { display: none; }.topbar .connection.error { flex: 1 1 0; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }.topbar .report-button { margin-left: auto; } }

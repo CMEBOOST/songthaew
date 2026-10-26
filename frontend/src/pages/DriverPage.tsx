@@ -105,10 +105,14 @@ export default function DriverPage() {
     return () => window.clearInterval(heartbeat)
   }, [assignedVehicle, endSession, postVehicle, watchId])
 
+  const noVehicle = session !== null && !assignedVehicle
+  useEffect(() => { if (noVehicle) logout('บัญชีนี้ยังไม่มีรถประจำตัว') }, [noVehicle, logout])
+
   useEffect(() => () => { if (watchId !== null) navigator.geolocation.clearWatch(watchId) }, [watchId])
 
-  if (!session || !assignedVehicle) return <Navigate to="/login" replace />
-  return <SimplePage title="ศูนย์ควบคุมคนขับ" subtitle="ส่งตำแหน่งรถให้ผู้โดยสารแบบเรียลไทม์"><section className="driver-panel panel">
+  if (!session) return <Navigate to="/login" replace />
+  if (!assignedVehicle) return null
+  return <SimplePage title="ศูนย์ควบคุมคนขับ" subtitle="ส่งตำแหน่งรถให้ผู้โดยสารแบบเรียลไทม์" onLogout={() => { void stopTrip(); logout() }}><section className="driver-panel panel">
     <div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังเชื่อมต่อ GPS' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p><div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>{isRunning && <p className="muted">{screenKeptOn ? 'กันหน้าจอดับอยู่ระหว่างเดินรถ' : 'กันหน้าจอดับไม่ได้ กรุณาเปิดหน้านี้ค้างไว้และอย่าล็อกจอ'}</p>}{isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={startTrip}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { void stopTrip(); logout() }}>ออกจากระบบ</button><p className="error">{error}</p>
   </section></SimplePage>
 }

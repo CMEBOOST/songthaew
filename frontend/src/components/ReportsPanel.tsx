@@ -30,7 +30,7 @@ function Thumb({ reportId, index, onUrl }: { reportId: string; index: number; on
       onUrl?.(null)
     }
   }, [reportId, index, onUrl])
-  return url ? <img className="rp-thumb" src={url} alt="" /> : <span className="rp-thumb rp-thumb-empty" aria-hidden="true" />
+  return <button type="button" className="rp-thumb-btn" aria-label={`ดูรูปที่ ${index + 1} เต็มขนาด`} disabled={!url} onClick={() => { if (url) window.open(url, '_blank', 'noopener') }}>{url ? <img className="rp-thumb" src={url} alt="" /> : <span className="rp-thumb rp-thumb-empty" aria-hidden="true" />}</button>
 }
 
 function ReportCard({ report, routes, onClose }: { report: Report; routes: RouteData[]; onClose: (id: string) => void | Promise<void> }) {
