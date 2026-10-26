@@ -83,6 +83,6 @@ py -m pytest -q
 - `GET /api/reports/{id}/images/{index}` Admin ดูรูปแนบ
 - `WS /ws` กระจายการอัปเดตตำแหน่งแบบ realtime
 
-`POST /api/auth/driver` ตอบ `role` (`driver` หรือ `admin`) และ `expires_in` ด้วย ฟีเจอร์แจ้งปัญหาทำงานในโหมด JSON เท่านั้น (โหมด Supabase ตอบ 503)
+`POST /api/auth/driver` ตอบ `role` (`driver` หรือ `admin`) และ `expires_in` ด้วย ฟีเจอร์แจ้งปัญหาทำงานทั้งโหมด JSON และ Supabase (โหมด Supabase เก็บรูปใน bucket private `report-images`)
 
 ข้อมูล Demo เริ่มต้นอยู่ที่ [backend/data/seed.json](./backend/data/seed.json) (commit ไว้ใน repo และไม่ถูกแก้ตอนรัน) เมื่อรัน Backend ครั้งแรกระบบจะคัดลอกเป็น `backend/data/runtime.json` ซึ่งถูกอัปเดตเมื่อส่งตำแหน่ง GPS ไฟล์นี้อยู่ใน `.gitignore` ลบทิ้งเพื่อรีเซ็ตข้อมูล Demo ได้

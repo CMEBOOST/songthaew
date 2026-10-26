@@ -45,7 +45,7 @@ py -m pytest -q
 - บัญชี admin ใน seed คือ `admin` / `9999` (เก็บเป็น bcrypt hash ใน repo, **ใช้เฉพาะตอนพัฒนา**) ล็อกอินที่ `/login`
 - ตั้ง `ADMIN_PIN` (ตัวเลข 4-6 หลัก) ใน `backend/.env` เพื่อเปลี่ยน PIN ของ admin ตอน Backend เริ่มทำงาน ถ้ายังใช้ 9999 อยู่ Backend จะบันทึก warning ใน log
 - บัญชีคนขับ Demo คือ `driver` / `1234`
-- โหมด Supabase ไม่มี PIN เริ่มต้น: Backend สร้างบัญชี `admin` เฉพาะเมื่อตั้ง `ADMIN_PIN` เป็นตัวเลข 4-6 หลักที่ถูกต้อง ถ้าไม่ตั้งจะมีเพียง warning ใน log และถ้ามีบัญชีชื่อ `admin` ที่ไม่ใช่ role admin อยู่แล้ว Backend จะไม่แตะต้อง บันทึกเพียง warning
+- โหมด Supabase ไม่มี PIN เริ่มต้น: Backend สร้างบัญชี `admin` เฉพาะเมื่อตั้ง `ADMIN_PIN` เป็นตัวเลข 4-6 หลักที่ถูกต้อง ถ้าไม่ตั้งจะมีเพียง warning ใน log และถ้ามีบัญชีชื่อ `admin` ที่ไม่ใช่ role admin อยู่แล้ว Backend จะไม่แตะต้อง บันทึกเพียง warning ส่วนถ้ามีบัญชี admin อยู่แล้วและตั้ง `ADMIN_PIN` ที่ถูกต้อง PIN ของ admin จะถูกเปลี่ยนเป็นค่านั้น (`configure_supabase_admin` ใน `backend/main.py`)
 
 ## ลองฟีเจอร์แจ้งปัญหาตั้งแต่ต้นจนจบ
 

@@ -88,7 +88,7 @@ FastAPI ให้บริการ:
 
 - `routes`: รายละเอียดสายและชื่อไฟล์ GeoJSON
 - `vehicles`: รถ ทิศทาง สถานะ พิกัด และเวลาส่งล่าสุด
-- `drivers`: บัญชีคนขับและรถประจำตัว รวมบัญชี `admin` (field `role`) (ในโหมด Supabase คือตาราง `accounts`)
+- `drivers`: บัญชีคนขับและรถประจำตัว รวมบัญชี `admin` (field `role`; ในโหมด Supabase คือตาราง `accounts`)
 - `reports`: เรื่องที่ผู้ใช้แจ้ง
 
 รูปที่แนบกับเรื่องแจ้งปัญหาเก็บเป็นไฟล์ที่ `backend/data/uploads/<report_id>/<index>.<ext>` (อยู่ใน `.gitignore`) โหมด Supabase เก็บเรื่องใน `reports`/`report_images` และรูปใน Storage bucket แบบ private `report-images` (ทดสอบด้วย fake client เท่านั้น ยังไม่เคยทดสอบกับ Supabase จริง) การเขียน `runtime.json` ทำแบบ atomic (เขียนไฟล์ชั่วคราวแล้วสลับทับ)
