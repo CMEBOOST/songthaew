@@ -127,3 +127,23 @@ export function combineSuspendReason(choice: string, other: string): string {
   if (!SUSPEND_REASONS.includes(choice)) return ''
   return choice === OTHER_REASON ? other.trim() : choice
 }
+
+// Vehicles with no active/pending owner (inactive owners do not hold a vehicle).
+export function availableVehicles<T extends { id: string }>(vehicles: T[], drivers: DriverAccount[]): T[] {
+  const taken = new Set(drivers.filter(d => d.status !== 'inactive' && d.vehicle_id).map(d => d.vehicle_id))
+  return vehicles.filter(v => !taken.has(v.id))
+}
+
+export function filterDrivers(drivers: DriverAccount[], filter: 'all' | DriverStatus): DriverAccount[] {
+  return filter === 'all' ? drivers : drivers.filter(d => d.status === filter)
+}
+
+export function isValidPin(pin: string): boolean {
+  return /^\d{4,6}$/.test(pin)
+}
+
+// Keep the selected id if still listed, else the first row, else null.
+export function resolveSelection(drivers: DriverAccount[], selectedId: string | null): string | null {
+  if (selectedId && drivers.some(d => d.id === selectedId)) return selectedId
+  return drivers[0]?.id ?? null
+}

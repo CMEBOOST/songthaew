@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AdminError, SUSPEND_REASONS, actionsFor, approveDriver, changeDriverVehicle, combineSuspendReason, countByStatus,
-  describeActivity, fetchAdminLog, fetchDrivers, reactivateDriver, rejectDriver, resetDriverPin, statusLabel, suspendDriver,
+  describeActivity, availableVehicles, filterDrivers, isValidPin, resolveSelection, fetchAdminLog, fetchDrivers, reactivateDriver, rejectDriver, resetDriverPin, statusLabel, suspendDriver,
 } from './adminDrivers'
 import type { ActivityEntry, DriverAccount, RejectResult } from './adminDrivers'
 
@@ -147,5 +147,38 @@ describe('helpers', () => {
     expect(combineSuspendReason('อื่นๆ', '   ')).toBe('')
     expect(combineSuspendReason('', 'x')).toBe('')
     expect(combineSuspendReason('ไม่มีในรายการ', 'x')).toBe('')
+  })
+})
+
+describe('driver page helpers', () => {
+  const mk = (id: string, status: DriverAccount['status'], vehicle_id: string | null = null): DriverAccount => ({
+    id, username: id, status, status_note: null, vehicle_id, route_id: null, created_at: null, last_login_at: null,
+  })
+  const list = [mk('a', 'pending', 'V1'), mk('b', 'active', 'V2'), mk('c', 'inactive', 'V3')]
+
+  it('availableVehicles excludes vehicles owned by active or pending drivers only', () => {
+    const vehicles = [{ id: 'V1' }, { id: 'V2' }, { id: 'V3' }, { id: 'V4' }]
+    expect(availableVehicles(vehicles, list).map(v => v.id)).toEqual(['V3', 'V4'])
+  })
+
+  it('filterDrivers filters by status or returns all', () => {
+    expect(filterDrivers(list, 'all')).toHaveLength(3)
+    expect(filterDrivers(list, 'active').map(d => d.id)).toEqual(['b'])
+  })
+
+  it('isValidPin accepts 4-6 digits only', () => {
+    expect(isValidPin('1234')).toBe(true)
+    expect(isValidPin('123456')).toBe(true)
+    expect(isValidPin('123')).toBe(false)
+    expect(isValidPin('1234567')).toBe(false)
+    expect(isValidPin('12a4')).toBe(false)
+    expect(isValidPin('')).toBe(false)
+  })
+
+  it('resolveSelection keeps the selection, else falls back to the first row, else null', () => {
+    expect(resolveSelection(list, 'b')).toBe('b')
+    expect(resolveSelection(list, 'zzz')).toBe('a')
+    expect(resolveSelection(list, null)).toBe('a')
+    expect(resolveSelection([], 'a')).toBeNull()
   })
 })

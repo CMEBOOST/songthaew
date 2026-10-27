@@ -6,7 +6,7 @@ export function VehiclesList({ vehicles, routes, drivers }: { vehicles: Vehicle[
     <h2 className="ad-title">รถ</h2>
     {vehicles.length === 0 ? <p className="ad-empty">ยังไม่มีรถในระบบ</p> : <ul className="ad-list">
       {vehicles.map(vehicle => {
-        const driver = drivers.find(item => item.vehicle_id === vehicle.id)
+        const driver = drivers.find(item => item.vehicle_id === vehicle.id && item.status === 'active')
         return <li className="ad-row" key={vehicle.id}>
           <div className="ad-row-main"><b>{vehicle.id}</b><small>{routes.find(route => route.id === vehicle.route_id)?.name || 'ไม่ทราบสาย'}</small></div>
           <span className="ad-row-side">{vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'}</span>

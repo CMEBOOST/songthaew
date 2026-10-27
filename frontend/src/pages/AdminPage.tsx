@@ -3,6 +3,7 @@ import { useTransitData } from '../hooks/useTransitData'
 import { useLogout } from '../hooks/useLogout'
 import { ReportsPanel } from '../components/ReportsPanel'
 import { AdminShell } from '../components/admin/AdminShell'
+import { DriversPanel } from '../components/admin/DriversPanel'
 import { RoutesList, VehiclesList } from '../components/admin/ReadOnlyLists'
 import { loadSession } from '../lib/session'
 import { closeReport, fetchReports, ReportError, type Report } from '../lib/reports'
@@ -44,22 +45,23 @@ export default function AdminPage() {
     return () => { mounted.current = false; window.clearInterval(timer) }
   }, [handleError])
 
-  useEffect(() => {
-    const load = () => {
-      const token = loadSession()?.token
-      if (!token) return
-      fetchDrivers(token).then(list => {
-        if (!mounted.current) return
-        setDrivers(list)
-        setPendingCount(list.filter(item => item.status === 'pending').length)
-      }).catch(err => {
-        if (mounted.current && err instanceof AdminError && err.status === 401) logout(EXPIRED)
-      })
-    }
-    load()
-    const timer = window.setInterval(load, 30000)
-    return () => window.clearInterval(timer)
+  const refreshDrivers = useCallback(() => {
+    const token = loadSession()?.token
+    if (!token) return
+    fetchDrivers(token).then(list => {
+      if (!mounted.current) return
+      setDrivers(list)
+      setPendingCount(list.filter(item => item.status === 'pending').length)
+    }).catch(err => {
+      if (mounted.current && err instanceof AdminError && err.status === 401) logout(EXPIRED)
+    })
   }, [logout])
+
+  useEffect(() => {
+    refreshDrivers()
+    const timer = window.setInterval(refreshDrivers, 30000)
+    return () => window.clearInterval(timer)
+  }, [refreshDrivers])
 
   const handleClose = useCallback(async (id: string) => {
     const token = loadSession()?.token
@@ -79,7 +81,7 @@ export default function AdminPage() {
   return <AdminShell page={page} onNavigate={setPage} badges={{ drivers: pendingCount, reports: newCount }} onLogout={() => logout()}>
     {page === 'home' && <section className="ad-card"><h2 className="ad-title">ภาพรวม</h2><p className="ad-empty">ภาพรวมจะแสดงที่นี่</p></section>}
     {page === 'live' && live}
-    {page === 'drivers' && <section className="ad-card"><h2 className="ad-title">คนขับ</h2><p className="ad-empty">รายการคนขับจะแสดงที่นี่</p></section>}
+    {page === 'drivers' && <DriversPanel token={loadSession()?.token ?? ''} vehicles={vehicles} onUnauthorized={() => logout(EXPIRED)} onChanged={refreshDrivers} />}
     {page === 'vehicles' && <VehiclesList vehicles={vehicles} routes={routes} drivers={drivers} />}
     {page === 'routes' && <RoutesList routes={routes} vehicles={vehicles} />}
     {page === 'reports' && <section className="ad-card"><h2 className="ad-title">เรื่องที่ผู้ใช้แจ้ง</h2>{reportError && <p className="error">{reportError}</p>}<ReportsPanel reports={reports} routes={routes} onClose={handleClose} /></section>}
