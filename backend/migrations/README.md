@@ -11,6 +11,10 @@
 6. Paste and run `004_admin_panel.sql` after 001-003 (needed for the admin panel: the `pending` account
    status, the suspension note, the `created_vehicle` flag and the `admin_log` table). It only alters
    `accounts` and adds a table, keeps every existing account `active`, and is safe to re-run.
+7. Paste and run `005_vehicle_disable.sql` after 001-004 (needed before vehicles can be disabled: it adds
+   `disabled` and `disabled_at` to `vehicles`). Run it before using the disable feature; until then the backend
+   still starts and answers the public vehicle list (every vehicle counts as enabled). It only adds two columns,
+   leaves existing vehicles enabled, and is safe to re-run.
 
 **Warning:** `001_schema.sql` drops the existing tables (`routes`, `vehicles`,
 `drivers`, `trips`, `vehicle_locations` and the new ones) before recreating

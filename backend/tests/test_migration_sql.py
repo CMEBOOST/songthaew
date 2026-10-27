@@ -78,3 +78,14 @@ def test_admin_panel_migration_text():
     ):
         assert fragment in sql, fragment
     assert "create policy" not in sql
+
+
+def test_vehicle_disable_migration_text():
+    sql = (Path(__file__).resolve().parent.parent / "migrations" / "005_vehicle_disable.sql").read_text(encoding="utf-8").lower()
+    for fragment in (
+        "alter table vehicles", "add column if not exists disabled boolean not null default false",
+        "add column if not exists disabled_at timestamptz",
+    ):
+        assert fragment in sql, fragment
+    for forbidden in ("drop ", "truncate", "delete from", "update vehicles", "create policy"):
+        assert forbidden not in sql, forbidden

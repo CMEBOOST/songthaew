@@ -161,3 +161,9 @@ nav button:hover { color: #3366ed; background: #fff; }
 .ad-more-item:hover, .ad-more-item.active { background: #f0f4ff; color: #3366ed; }
 .ad-more-logout { color: #b33a3a; }
 @media (max-width: 700px) { .ad-bottom { display: flex; }.ad-more, .ad-more-backdrop { display: flex; } }
+
+.dv-disabled { margin: 14px 0; padding: 14px 16px; border: 1px solid #e5eaf2; border-radius: 14px; background: #fff4d6; color: #8a5a00; font-weight: 700; font-size: 1.05rem; line-height: 1.5; overflow-wrap: anywhere; }
+.ad-driver-main { min-width: 0; }
+.ad-driver-main, .ad-driver-main small, .ad-driver-side small, .ad-confirm .ad-page-sub { overflow-wrap: anywhere; }
+.ad-driver-side { min-width: 0; max-width: 45%; }
+.ad-driver-side small { text-align: right; }

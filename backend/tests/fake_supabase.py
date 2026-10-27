@@ -140,6 +140,9 @@ class FakeQuery:
         new.setdefault("created_at", datetime.now(timezone.utc).isoformat())
         if self.name == "accounts":
             new.setdefault("role", "driver")  # the column default; status deliberately has none so callers must send it
+        if self.name == "vehicles":
+            new.setdefault("disabled", False)  # column defaults of migration 005
+            new.setdefault("disabled_at", None)
         return new
 
     def execute(self) -> FakeResult:

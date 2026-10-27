@@ -114,6 +114,10 @@ describe('describeActivity', () => {
     expect(describeActivity(e('driver.pin'))).toBe('admin ตั้ง PIN ใหม่ให้ x')
     expect(describeActivity(e('driver.reactivate'))).toBe('admin เปิดใช้งาน x อีกครั้ง')
   })
+  it('describes vehicle disable and enable', () => {
+    expect(describeActivity(e('vehicle.disable', { driver: 'u', was_running: true }))).toBe('admin ปิดใช้รถ x')
+    expect(describeActivity(e('vehicle.enable'))).toBe('admin เปิดใช้รถ x อีกครั้ง')
+  })
   it('handles a vehicle change without detail and unknown actions', () => {
     expect(describeActivity(e('driver.vehicle'))).toBe('admin เปลี่ยนรถของ x')
     expect(describeActivity(e('foo.bar'))).toBe('admin ทำรายการ foo.bar')

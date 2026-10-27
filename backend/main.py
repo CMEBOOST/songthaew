@@ -273,13 +273,14 @@ def vehicle_connection_state(vehicle: dict[str, Any]) -> str:
 
 
 def public_vehicle(vehicle: dict[str, Any]) -> dict[str, Any]:
-    return {**vehicle, "connection_state": vehicle_connection_state(vehicle)}
+    shown = {key: value for key, value in vehicle.items() if key not in ("disabled", "disabled_at")}
+    return {**shown, "connection_state": vehicle_connection_state(vehicle)}
 
 
 async def sweep_expired_vehicles() -> list[str]:
     """Take running vehicles that stopped reporting offline, close their trips and tell clients."""
     stopped: list[str] = []
-    for vehicle in storage.list_vehicles():
+    for vehicle in storage.list_vehicles(include_disabled=False):
         age_seconds = seconds_since_update(vehicle)
         if vehicle["status"] != "running" or age_seconds is None or age_seconds <= AUTO_STOP_SECONDS:
             continue
@@ -328,11 +329,19 @@ def route_geometry(route_id: str, direction: Literal["outbound", "inbound"]) -> 
 
 @app.get("/api/vehicles")
 def list_vehicles() -> list[dict[str, Any]]:
-    vehicles = storage.list_vehicles()
-    return [
-        {**vehicle, "connection_state": vehicle_connection_state(vehicle)}
-        for vehicle in vehicles
-    ]
+    return [public_vehicle(vehicle) for vehicle in storage.list_vehicles(include_disabled=False)]
+
+
+def vehicle_disabled_response() -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": "รถคันนี้ถูกปิดใช้ ติดต่อผู้ดูแล", "code": "vehicle_disabled"})
+
+
+@app.get("/api/vehicles/{vehicle_id}/self")
+def vehicle_self(vehicle_id: str, driver_id: str = Depends(require_vehicle_driver)) -> dict[str, Any]:
+    vehicle = storage.get_vehicle(vehicle_id)
+    if vehicle is None:
+        raise HTTPException(status_code=404, detail="Vehicle not found")
+    return {key: vehicle[key] for key in ("id", "route_id", "direction", "status", "disabled")}
 
 
 @app.post("/api/vehicles/{vehicle_id}/location")
@@ -340,6 +349,8 @@ async def update_location(vehicle_id: str, update: LocationUpdate, driver_id: st
     vehicle = storage.get_vehicle(vehicle_id)
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
+    if vehicle["disabled"]:
+        return vehicle_disabled_response()
     route = storage.get_route(vehicle["route_id"])
     if route is None:
         raise HTTPException(status_code=500, detail="Vehicle route is missing")
@@ -364,6 +375,8 @@ async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate, dr
     vehicle = storage.get_vehicle(vehicle_id)
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
+    if vehicle["disabled"]:
+        return vehicle_disabled_response()
     if vehicle["status"] != update.status:
         vehicle["status_changed_at"] = now()
     vehicle["status"] = update.status
@@ -391,6 +404,8 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
         raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว")
     vehicle = next((item for item in storage.list_vehicles() if item["id"].lower() == registration.vehicle_id.lower()), None)
     new_vehicle = None
+    if vehicle is not None and vehicle["disabled"]:
+        raise HTTPException(status_code=409, detail="รหัสรถนี้ถูกปิดใช้")
     if vehicle is None:
         vehicle = new_vehicle = {
             "id": registration.vehicle_id,
@@ -659,7 +674,8 @@ def change_vehicle(admin_id: str, account_id: str, vehicle_id: str) -> dict[str,
     try:
         new_id = storage.assign_vehicle(account_id, vehicle_id)
     except StorageConflict as conflict:
-        raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว") from conflict
+        message = "รถคันนี้ถูกปิดใช้" if str(conflict) == "disabled" else "รถคันนี้มีคนขับลงทะเบียนแล้ว"
+        raise HTTPException(status_code=409, detail=message) from conflict
     except LookupError as error:
         # The account was verified above, so what is missing now is the vehicle.
         raise HTTPException(status_code=404, detail="ไม่พบรถ") from error
@@ -690,6 +706,101 @@ def reset_pin(admin_id: str, account_id: str, pin: str) -> dict[str, Any]:
 @app.post("/api/admin/drivers/{account_id}/pin")
 async def admin_reset_driver_pin(account_id: str, body: PinReset, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
     return await asyncio.to_thread(reset_pin, admin_id, account_id, body.pin)
+
+
+NOT_A_VEHICLE = "ไม่พบรถ"
+NEEDS_MIGRATION_005 = "ยังไม่ได้รัน migration 005 ในฐานข้อมูล (ต้องรันก่อนจึงจะปิดใช้รถได้)"
+
+
+def vehicle_state_label(disabled: bool) -> str:
+    return "ปิดใช้" if disabled else "ใช้งานอยู่"
+
+
+def admin_vehicle(item: dict[str, Any]) -> dict[str, Any]:
+    """A vehicle as the admin list shows it: the disabled flag stays visible, plus the linked driver."""
+    return {
+        "id": item["id"],
+        "route_id": item["route_id"],
+        "direction": item["direction"],
+        "status": item["status"],
+        "connection_state": vehicle_connection_state(item),
+        "last_updated": item.get("last_updated"),
+        "disabled": bool(item.get("disabled")),
+        "disabled_at": item.get("disabled_at"),
+        "driver": item.get("driver"),
+    }
+
+
+def vehicle_view(vehicle_id: str) -> dict[str, Any]:
+    item = next((item for item in storage.list_vehicles_with_drivers() if item["id"] == vehicle_id), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail=NOT_A_VEHICLE)
+    return admin_vehicle(item)
+
+
+@app.get("/api/admin/vehicles")
+async def admin_list_vehicles(
+    state: Literal["all", "active", "disabled"] = "all",
+    _admin: str = Depends(require_admin),
+) -> list[dict[str, Any]]:
+    items = await asyncio.to_thread(storage.list_vehicles_with_drivers)
+    shown = [admin_vehicle(item) for item in items]
+    if state == "active":
+        return [item for item in shown if not item["disabled"]]
+    if state == "disabled":
+        return [item for item in shown if item["disabled"]]
+    return shown
+
+
+def vehicle_driver_name(vehicle_id: str) -> str | None:
+    """The username linked to the vehicle; a failed lookup is logged and never fails the action."""
+    try:
+        item = next((item for item in storage.list_vehicles_with_drivers() if item["id"] == vehicle_id), None)
+    except Exception:
+        logger.warning("Could not look up the driver of vehicle %s for the admin log", vehicle_id, exc_info=True)
+        return None
+    return item["driver"]["username"] if item and item.get("driver") else None
+
+
+def switch_vehicle(admin_id: str, vehicle_id: str, disable: bool) -> tuple[dict[str, Any] | None, Any]:
+    """Disable or enable a vehicle; returns the vehicle taken offline (if it was running) and the log writer to call afterwards."""
+    try:
+        # The guard makes the change atomic: of two simultaneous identical requests only one succeeds.
+        changed = storage.set_vehicle_disabled(vehicle_id, disable, expected=not disable)
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=NEEDS_MIGRATION_005) from error
+    if not changed:
+        current = storage.get_vehicle(vehicle_id)
+        if current is None:
+            raise HTTPException(status_code=404, detail=NOT_A_VEHICLE)
+        raise HTTPException(
+            status_code=409,
+            detail=f"รถนี้อยู่ในสถานะ {vehicle_state_label(bool(current['disabled']))} ทำรายการนี้ไม่ได้",
+        )
+    if disable:
+        stopped = stop_running_vehicle(vehicle_id)  # checks the status itself
+        return stopped, lambda: write_admin_log(
+            admin_id, "vehicle.disable", vehicle_id, {"driver": vehicle_driver_name(vehicle_id), "was_running": stopped is not None},
+        )
+    # A late GPS ping may have set the vehicle running while it was disabled: start from a clean offline state.
+    storage.set_vehicle_status(vehicle_id, "offline")
+    storage.stop_vehicle_trips(vehicle_id)
+    write_admin_log(admin_id, "vehicle.enable", vehicle_id, {"driver": vehicle_driver_name(vehicle_id)})
+    return None, lambda: None
+
+
+@app.post("/api/admin/vehicles/{vehicle_id}/disable")
+async def admin_disable_vehicle(vehicle_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    stopped, finish = await asyncio.to_thread(switch_vehicle, admin_id, vehicle_id, True)
+    await announce_offline(stopped)
+    await asyncio.to_thread(finish)  # before building the view, which can fail if the vehicle vanished meanwhile
+    return await asyncio.to_thread(vehicle_view, vehicle_id)
+
+
+@app.post("/api/admin/vehicles/{vehicle_id}/enable")
+async def admin_enable_vehicle(vehicle_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    await asyncio.to_thread(switch_vehicle, admin_id, vehicle_id, False)
+    return await asyncio.to_thread(vehicle_view, vehicle_id)
 
 
 @app.get("/api/reports")

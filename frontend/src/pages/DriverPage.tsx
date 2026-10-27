@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { API, getJson } from '../lib/api'
+import { API } from '../lib/api'
+import { DriverVehicleError, fetchSelfVehicle, isVehicleDisabledResponse, nextDisabledPollDelay, nextDriverAction } from '../lib/driverVehicle'
+import type { DriverOutcome, SelfVehicle } from '../lib/driverVehicle'
 import { createLatestSender } from '../lib/latestSender'
 import { describeLocationFailure, readPermissionState } from '../lib/locationFailure'
 import { appendDriverLog, clearDriverLog, formatDriverLog, readDriverLog } from '../lib/driverLog'
@@ -25,6 +27,8 @@ export default function DriverPage() {
   const showLog = new URLSearchParams(window.location.search).has('debug')
   const note = useCallback((text: string) => { appendDriverLog(text); setLogLines(formatDriverLog(readDriverLog())) }, [])
   const [assignedRouteId, setAssignedRouteId] = useState('')
+  const [vehicleDisabled, setVehicleDisabled] = useState(false)
+  const disabledRef = useRef(false)
   const [watchId, setWatchId] = useState<number | null>(null)
   const watchIdRef = useRef<number | null>(null)
   const latestPosition = useRef<{ latitude: number; longitude: number; accuracy: number } | null>(null)
@@ -49,34 +53,112 @@ export default function DriverPage() {
     note('เซสชันหมดอายุ (401) ออกจากระบบ')
     logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่')
   }, [logout, note])
+  // The vehicle was switched off by an admin: stop reading GPS, forget the running trip and show the notice.
+  const enterDisabled = useCallback(() => {
+    if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current)
+    watchIdRef.current = null
+    setWatchId(null)
+    latestPosition.current = null
+    clearActiveTrip()
+    setError('')
+    setSendFailed(false)
+    if (!disabledRef.current) note('รถคันนี้ถูกปิดใช้ หยุดอ่าน GPS และหยุดส่งตำแหน่ง')
+    disabledRef.current = true
+    setVehicleDisabled(true)
+  }, [note])
+  // Latest handlers for callbacks that must not be recreated (the sender, load check and polling).
+  const handlers = useRef({ endSession, disable: enterDisabled })
   type Fix = { latitude: number; longitude: number; accuracy: number }
-  const locationSender = useMemo(() => createLatestSender<Fix, { unauthorized: true } | { vehicle: Vehicle }>({
+  const locationSender = useMemo(() => createLatestSender<Fix, { unauthorized: true } | { disabled: true } | { vehicle: Vehicle }>({
     send: async (fix, signal) => {
       const response = await postVehicle('location', fix, signal)
       if (response.status === 401) return { unauthorized: true }
+      if (response.status === 409 && isVehicleDisabledResponse(response.status, await response.json().catch(() => null))) return { disabled: true }
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return { vehicle: await response.json() as Vehicle }
     },
     onResult: (result, fix) => {
       if ('unauthorized' in result) return endSession()
+      if ('disabled' in result) return handlers.current.disable()
       setSendFailed(false)
       setMessage(`${result.vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'} • GPS ±${Math.round(fix.accuracy)} ม.`)
     },
     onError: () => setSendFailed(true),
   }), [postVehicle, endSession])
 
+  useEffect(() => { handlers.current = { endSession, disable: () => { locationSender.cancel(); enterDisabled() } } })
+
   useEffect(() => () => locationSender.cancel(), [locationSender])
+
+  // Ask the server about this vehicle: its route, and whether an admin has disabled it.
+  const selfOutcome = (error: unknown): DriverOutcome => error instanceof DriverVehicleError && error.status === 401 ? 'unauthorized' : 'error'
 
   useEffect(() => {
     if (!assignedVehicle) return
     let cancelled = false
-    getJson<Vehicle[]>('/api/vehicles').then(vehicles => { if (!cancelled) setAssignedRouteId(vehicles.find(item => item.id === assignedVehicle)?.route_id || '') }).catch(() => undefined)
+    fetchSelfVehicle(accessToken, assignedVehicle).then((self: SelfVehicle) => {
+      if (cancelled) return
+      setAssignedRouteId(self.route_id || '')
+      if (nextDriverAction(self.disabled ? 'vehicle_disabled' : 'ok') === 'show_disabled') handlers.current.disable()
+    }).catch((failure: unknown) => {
+      if (!cancelled && nextDriverAction(selfOutcome(failure)) === 'end_session') handlers.current.endSession()
+    })
     return () => { cancelled = true }
-  }, [assignedVehicle])
+  }, [assignedVehicle, accessToken])
+
+  // While disabled, look again every so often (not while the tab is hidden) so the driver can carry on once an admin enables the vehicle.
+  useEffect(() => {
+    if (!vehicleDisabled || !assignedVehicle) return
+    let cancelled = false
+    let inFlight = false
+    let timer: number | undefined
+    const clearTimer = () => { if (timer !== undefined) window.clearTimeout(timer); timer = undefined }
+    const schedule = () => {
+      clearTimer()
+      const delay = nextDisabledPollDelay(true, document.hidden)
+      if (!cancelled && delay !== null) timer = window.setTimeout(() => void check(), delay)
+    }
+    const check = async () => {
+      if (inFlight || cancelled) return
+      inFlight = true
+      clearTimer()
+      let outcome: DriverOutcome = 'error'
+      let self: SelfVehicle | null = null
+      try {
+        self = await fetchSelfVehicle(accessToken, assignedVehicle)
+        outcome = self.disabled ? 'vehicle_disabled' : 'ok'
+      } catch (failure) {
+        outcome = selfOutcome(failure)
+      }
+      inFlight = false
+      if (cancelled) return
+      const action = nextDriverAction(outcome)
+      if (action === 'end_session') return handlers.current.endSession()
+      if (action === 'continue' && self) {
+        disabledRef.current = false
+        setVehicleDisabled(false)
+        setAssignedRouteId(self.route_id || '')
+        setError('')
+        setMessage('ยังไม่ได้เริ่มงาน')
+        note('รถเปิดใช้อีกครั้ง กลับสู่สถานะพร้อมเริ่มงาน')
+        return
+      }
+      schedule()
+    }
+    const onVisibility = () => { if (document.hidden) clearTimer(); else void check() }
+    document.addEventListener('visibilitychange', onVisibility)
+    schedule()
+    return () => {
+      cancelled = true
+      clearTimer()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [vehicleDisabled, assignedVehicle, accessToken, note])
 
   const sendStatus = async (status: 'running' | 'offline') => {
     const response = await postVehicle('status', { status })
     if (response.status === 401) return endSession()
+    if (response.status === 409 && isVehicleDisabledResponse(response.status, await response.json().catch(() => null))) return 'disabled' as const
     if (!response.ok) throw new Error()
   }
 
@@ -88,7 +170,7 @@ export default function DriverPage() {
     setWatchId(null)
     latestPosition.current = null
     clearActiveTrip()
-    try { await sendStatus('offline'); setMessage('หยุดเดินรถแล้ว') } catch { setError('หยุดรถไม่สำเร็จ กรุณาลองใหม่') }
+    try { if (await sendStatus('offline') === 'disabled') { handlers.current.disable(); return } setMessage('หยุดเดินรถแล้ว') } catch { setError('หยุดรถไม่สำเร็จ กรุณาลองใหม่') }
   }
 
   // Starts reading GPS; also used to start over when the page comes back (a locked phone can leave the old watch dead).
@@ -117,6 +199,7 @@ export default function DriverPage() {
   }
 
   const startTrip = async (reason?: string) => {
+    if (disabledRef.current) return
     setError('')
     setSendFailed(false)
     if (!navigator.geolocation) return setError('เบราว์เซอร์ไม่รองรับ GPS')
@@ -137,6 +220,7 @@ export default function DriverPage() {
     note(`ตรวจงานค้าง: ${remembered ? 'มีงานที่จดไว้' : 'ไม่มี'}`)
     if (!remembered) return
     void readPermissionState().then(permission => {
+      if (disabledRef.current) { note('รถถูกปิดใช้ ไม่เริ่มวิ่งต่ออัตโนมัติ'); clearActiveTrip(); return }
       const decision = decideResume({ remembered: true, permission })
       note(`สิทธิ์ตำแหน่ง=${permission} → ${decision === 'resume' ? 'เริ่มต่อเอง' : decision === 'ask' ? 'ให้กดเริ่มใหม่' : 'ไม่ทำอะไร'}`)
       // Runs once per vehicle (resumeTried guards a second run), so it must not depend on startTrip.
@@ -196,7 +280,7 @@ export default function DriverPage() {
 
   if (!session) return <Navigate to="/login" replace />
   if (!assignedVehicle) return null
-  return <SimplePage title="ศูนย์ควบคุมคนขับ" subtitle="ส่งตำแหน่งรถให้ผู้โดยสารแบบเรียลไทม์" onLogout={() => { void stopTrip(); logout() }}><section className="driver-panel panel">
-    <div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังเชื่อมต่อ GPS' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p><div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>{isRunning && <p className="muted">{screenKeptOn ? 'กันหน้าจอดับอยู่ระหว่างเดินรถ' : 'กันหน้าจอดับไม่ได้ กรุณาเปิดหน้านี้ค้างไว้และอย่าล็อกจอ'}</p>}{isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={() => void startTrip()}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { void stopTrip(); logout() }}>ออกจากระบบ</button>{showLog && <details className="driver-log"><summary>บันทึกการทำงาน (ถ่ายภาพหน้านี้ส่งให้ผู้พัฒนาเมื่อมีปัญหา)</summary><ul>{logLines.length === 0 ? <li>ยังไม่มีบันทึก</li> : logLines.map((line, index) => <li key={index}>{line}</li>)}</ul><button className="secondary" onClick={() => { clearDriverLog(); setLogLines([]) }}>ล้างบันทึก</button></details>}<p className="error">{error || (sendFailed ? 'ส่งตำแหน่ง GPS ไม่สำเร็จ ระบบจะลองส่งใหม่อัตโนมัติ' : '')}</p>
+  return <SimplePage title="ศูนย์ควบคุมคนขับ" subtitle="ส่งตำแหน่งรถให้ผู้โดยสารแบบเรียลไทม์" onLogout={() => { if (!vehicleDisabled) void stopTrip(); logout() }}><section className="driver-panel panel">
+    <div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังเชื่อมต่อ GPS' : vehicleDisabled ? 'ปิดใช้งาน' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p>{vehicleDisabled ? <div className="dv-disabled" role="alert">รถคันนี้ถูกปิดใช้ ติดต่อผู้ดูแล</div> : <div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>}{isRunning && <p className="muted">{screenKeptOn ? 'กันหน้าจอดับอยู่ระหว่างเดินรถ' : 'กันหน้าจอดับไม่ได้ กรุณาเปิดหน้านี้ค้างไว้และอย่าล็อกจอ'}</p>}{vehicleDisabled ? null : isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={() => void startTrip()}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { if (!vehicleDisabled) void stopTrip(); logout() }}>ออกจากระบบ</button>{showLog && <details className="driver-log"><summary>บันทึกการทำงาน (ถ่ายภาพหน้านี้ส่งให้ผู้พัฒนาเมื่อมีปัญหา)</summary><ul>{logLines.length === 0 ? <li>ยังไม่มีบันทึก</li> : logLines.map((line, index) => <li key={index}>{line}</li>)}</ul><button className="secondary" onClick={() => { clearDriverLog(); setLogLines([]) }}>ล้างบันทึก</button></details>}<p className="error">{error || (sendFailed ? 'ส่งตำแหน่ง GPS ไม่สำเร็จ ระบบจะลองส่งใหม่อัตโนมัติ' : '')}</p>
   </section></SimplePage>
 }

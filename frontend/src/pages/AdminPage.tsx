@@ -5,7 +5,8 @@ import { ReportsPanel } from '../components/ReportsPanel'
 import { AdminShell } from '../components/admin/AdminShell'
 import { DriversPanel } from '../components/admin/DriversPanel'
 import { OverviewPanel } from '../components/admin/OverviewPanel'
-import { RoutesList, VehiclesList } from '../components/admin/ReadOnlyLists'
+import { VehiclesPanel } from '../components/admin/VehiclesPanel'
+import { RoutesList } from '../components/admin/ReadOnlyLists'
 import { loadSession } from '../lib/session'
 import { closeReport, fetchReports, ReportError, type Report } from '../lib/reports'
 import { AdminError, fetchDrivers, type DriverAccount } from '../lib/adminDrivers'
@@ -83,7 +84,7 @@ export default function AdminPage() {
     {page === 'home' && <OverviewPanel token={loadSession()?.token ?? ''} vehicles={vehicles} routes={routes} drivers={drivers} pendingCount={pendingCount} newReportCount={newCount} onNavigate={next => setPage(next)} onUnauthorized={() => logout(EXPIRED)} />}
     {page === 'live' && live}
     {page === 'drivers' && <DriversPanel token={loadSession()?.token ?? ''} vehicles={vehicles} onUnauthorized={() => logout(EXPIRED)} onChanged={refreshDrivers} />}
-    {page === 'vehicles' && <VehiclesList vehicles={vehicles} routes={routes} drivers={drivers} />}
+    {page === 'vehicles' && <VehiclesPanel token={loadSession()?.token ?? ''} routes={routes} onUnauthorized={() => logout(EXPIRED)} onChanged={() => undefined} />}
     {page === 'routes' && <RoutesList routes={routes} vehicles={vehicles} />}
     {page === 'reports' && <section className="ad-card"><h2 className="ad-title">เรื่องที่ผู้ใช้แจ้ง</h2>{reportError && <p className="error">{reportError}</p>}<ReportsPanel reports={reports} routes={routes} onClose={handleClose} /></section>}
   </AdminShell>
