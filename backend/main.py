@@ -54,7 +54,18 @@ from backend.reports import (  # noqa: E402
     sniff_image_extension,
     strip_image_metadata,
 )
-from backend.schemas import DriverLogin, DriverRegistration, LocationUpdate, VehicleStatusUpdate, VisitReport  # noqa: E402
+from backend import admin_accounts  # noqa: E402
+from backend.auth import invalidate_account  # noqa: E402
+from backend.schemas import (  # noqa: E402
+    DriverLogin,
+    DriverRegistration,
+    LocationUpdate,
+    PinReset,
+    SuspendRequest,
+    VehicleAssign,
+    VehicleStatusUpdate,
+    VisitReport,
+)
 from backend.visits import is_bot, thai_day  # noqa: E402
 from backend.storage import Storage, StorageConflict  # noqa: E402
 
@@ -501,6 +512,159 @@ async def record_visit(body: VisitReport, request: Request) -> Response:
 @app.get("/api/admin/visits")
 async def admin_visits(_admin: str = Depends(require_admin)) -> dict[str, Any]:
     return await asyncio.to_thread(storage.visit_summary, thai_day(datetime.now(timezone.utc)))
+
+
+NOT_A_DRIVER = "ไม่พบบัญชีคนขับ"
+
+
+def write_admin_log(admin_id: str, action: str, target: str, detail: dict[str, Any] | None = None) -> None:
+    """Record an admin action; a failure is logged and never fails the action itself."""
+    try:
+        storage.append_admin_log(admin_id, action, target, detail)
+    except Exception:
+        logger.warning("Could not write the admin log entry %s for %s", action, target, exc_info=True)
+
+
+def load_driver_account(account_id: str) -> dict[str, Any]:
+    account = storage.get_account(account_id)
+    if account is None or account.get("role") != "driver":
+        raise HTTPException(status_code=404, detail=NOT_A_DRIVER)
+    return account
+
+
+def require_status(action: str, account: dict[str, Any]) -> None:
+    required, _ = admin_accounts.TRANSITIONS[action]
+    if account["status"] != required:
+        raise HTTPException(status_code=409, detail=admin_accounts.conflict_message(account["status"]))
+
+
+def driver_view(account_id: str) -> dict[str, Any]:
+    """The account as the admin list shows it (never the PIN hash)."""
+    item = next((item for item in storage.list_driver_accounts() if item["id"] == account_id), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail=NOT_A_DRIVER)
+    return item
+
+
+def stop_running_vehicle(vehicle_id: str | None) -> dict[str, Any] | None:
+    """Take a running vehicle offline and close its trips; returns the vehicle when it was running."""
+    if not vehicle_id:
+        return None
+    vehicle = storage.get_vehicle(vehicle_id)
+    if vehicle is None or vehicle["status"] != "running":
+        return None
+    storage.set_vehicle_status(vehicle_id, "offline")
+    storage.stop_vehicle_trips(vehicle_id)
+    vehicle["status"] = "offline"
+    vehicle["status_changed_at"] = now()
+    return vehicle
+
+
+async def announce_offline(vehicle: dict[str, Any] | None) -> None:
+    if vehicle is not None:
+        await manager.broadcast({"type": "vehicle.status_updated", "vehicle": public_vehicle(vehicle)})
+
+
+@app.get("/api/admin/drivers")
+async def admin_list_drivers(
+    status: Literal["pending", "active", "inactive"] | None = None,
+    _admin: str = Depends(require_admin),
+) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(storage.list_driver_accounts, status)
+
+
+def change_status(admin_id: str, account_id: str, action: str, note: str | None = None) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Move a driver account to the status `action` leads to; returns the new view and a vehicle taken offline."""
+    account = load_driver_account(account_id)
+    require_status(action, account)
+    _, new_status = admin_accounts.TRANSITIONS[action]
+    storage.set_account_status(account_id, new_status, note)
+    stopped = stop_running_vehicle(account["vehicle_id"]) if new_status == "inactive" else None
+    invalidate_account(account_id)
+    detail = {"reason": note} if action == "suspend" else None
+    write_admin_log(admin_id, f"driver.{action}", account["username"], detail)
+    return driver_view(account_id), stopped
+
+
+@app.post("/api/admin/drivers/{account_id}/approve")
+async def admin_approve_driver(account_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    view, _ = await asyncio.to_thread(change_status, admin_id, account_id, "approve")
+    return view
+
+
+@app.post("/api/admin/drivers/{account_id}/reactivate")
+async def admin_reactivate_driver(account_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    view, _ = await asyncio.to_thread(change_status, admin_id, account_id, "reactivate")
+    return view
+
+
+@app.post("/api/admin/drivers/{account_id}/suspend")
+async def admin_suspend_driver(account_id: str, body: SuspendRequest, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    view, stopped = await asyncio.to_thread(change_status, admin_id, account_id, "suspend", body.reason)
+    await announce_offline(stopped)
+    return view
+
+
+def reject_driver(admin_id: str, account_id: str) -> dict[str, Any]:
+    account = load_driver_account(account_id)
+    require_status("reject", account)
+    try:
+        result = storage.reject_pending_account(account_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=NOT_A_DRIVER) from error
+    except StorageConflict as conflict:
+        current = storage.get_account(account_id)
+        status = current["status"] if current else account["status"]
+        raise HTTPException(status_code=409, detail=admin_accounts.conflict_message(status)) from conflict
+    invalidate_account(account_id)
+    write_admin_log(admin_id, "driver.reject", result["username"], {
+        "vehicle_id": result["vehicle_id"], "vehicle_deleted": result["vehicle_deleted"],
+    })
+    return result
+
+
+@app.post("/api/admin/drivers/{account_id}/reject")
+async def admin_reject_driver(account_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    return await asyncio.to_thread(reject_driver, admin_id, account_id)
+
+
+def change_vehicle(admin_id: str, account_id: str, vehicle_id: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    account = load_driver_account(account_id)
+    if account["status"] not in admin_accounts.VEHICLE_CHANGE_STATUSES:
+        raise HTTPException(status_code=409, detail=admin_accounts.conflict_message(account["status"]))
+    previous = account["vehicle_id"]
+    try:
+        new_id = storage.assign_vehicle(account_id, vehicle_id)
+    except StorageConflict as conflict:
+        raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว") from conflict
+    except LookupError as error:
+        # The account was verified above, so what is missing now is the vehicle.
+        raise HTTPException(status_code=404, detail="ไม่พบรถ") from error
+    stopped = stop_running_vehicle(previous) if previous and previous != new_id else None
+    invalidate_account(account_id)
+    write_admin_log(admin_id, "driver.vehicle", account["username"], {"from": previous, "to": new_id})
+    return driver_view(account_id), stopped
+
+
+@app.post("/api/admin/drivers/{account_id}/vehicle")
+async def admin_change_driver_vehicle(account_id: str, body: VehicleAssign, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    view, stopped = await asyncio.to_thread(change_vehicle, admin_id, account_id, body.vehicle_id)
+    await announce_offline(stopped)
+    return view
+
+
+def reset_pin(admin_id: str, account_id: str, pin: str) -> dict[str, Any]:
+    account = load_driver_account(account_id)
+    pin_hash = bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode()
+    storage.set_account_pin_hash(account["username"], pin_hash, role="driver")
+    invalidate_account(account_id)
+    write_admin_log(admin_id, "driver.pin", account["username"])
+    return driver_view(account_id)
+
+
+@app.post("/api/admin/drivers/{account_id}/pin")
+async def admin_reset_driver_pin(account_id: str, body: PinReset, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    return await asyncio.to_thread(reset_pin, admin_id, account_id, body.pin)
 
 
 @app.get("/api/reports")

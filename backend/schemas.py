@@ -27,3 +27,15 @@ class VehicleStatusUpdate(BaseModel):
 
 class VisitReport(BaseModel):
     visitor_id: str = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+class SuspendRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=200)
+
+
+class VehicleAssign(BaseModel):
+    vehicle_id: str = Field(min_length=1, max_length=30, pattern=r"^[^\x00-\x1f\x7f]+$")
+
+
+class PinReset(BaseModel):
+    pin: str = Field(pattern="^[0-9]{4,6}$")
