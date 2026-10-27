@@ -32,7 +32,7 @@ export class AdminError extends Error {
   }
 }
 
-async function request<T>(token: string, path: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
+export async function request<T>(token: string, path: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
   const init: RequestInit = { method, headers }
   if (body !== undefined) {
@@ -100,6 +100,8 @@ export function describeActivity(entry: ActivityEntry): string {
     }
     case 'driver.pin': return `${admin} ตั้ง PIN ใหม่ให้ ${target}`
     case 'driver.reactivate': return `${admin} เปิดใช้งาน ${target} อีกครั้ง`
+    case 'vehicle.disable': return `${admin} ปิดใช้รถ ${target}`
+    case 'vehicle.enable': return `${admin} เปิดใช้รถ ${target} อีกครั้ง`
     default: return `${admin} ทำรายการ ${entry.action}`
   }
 }
