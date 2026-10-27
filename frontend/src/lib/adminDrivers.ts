@@ -1,6 +1,7 @@
 import { API } from './api'
 
 const LOAD_ERROR = 'โหลดข้อมูลไม่สำเร็จ'
+const NETWORK_ERROR = 'เชื่อมต่อไม่สำเร็จ'
 
 export type DriverStatus = 'pending' | 'active' | 'inactive'
 export type DriverAccount = {
@@ -13,6 +14,7 @@ export type DriverAccount = {
   created_at: string | null
   last_login_at: string | null
 }
+export type RejectResult = { username: string; vehicle_id: string | null; vehicle_deleted: boolean }
 export type ActivityEntry = { at: string; admin: string; action: string; target: string; detail: Record<string, unknown> | null }
 export type DriverAction = 'approve' | 'reject' | 'vehicle' | 'pin' | 'suspend' | 'reactivate'
 
@@ -41,7 +43,7 @@ async function request<T>(token: string, path: string, method: 'GET' | 'POST', b
   try {
     response = await fetch(`${API}${path}`, init)
   } catch {
-    throw new AdminError(LOAD_ERROR, 0)
+    throw new AdminError(NETWORK_ERROR, 0)
   }
   if (!response.ok) {
     let detail: unknown
@@ -64,22 +66,22 @@ const driverPath = (id: string, action: string) => `/api/admin/drivers/${encodeU
 export function fetchDrivers(token: string, status?: DriverStatus): Promise<DriverAccount[]> {
   return request(token, status ? `/api/admin/drivers?status=${status}` : '/api/admin/drivers', 'GET')
 }
-export function approveDriver(token: string, id: string): Promise<unknown> {
+export function approveDriver(token: string, id: string): Promise<DriverAccount> {
   return request(token, driverPath(id, 'approve'), 'POST')
 }
-export function rejectDriver(token: string, id: string): Promise<unknown> {
+export function rejectDriver(token: string, id: string): Promise<RejectResult> {
   return request(token, driverPath(id, 'reject'), 'POST')
 }
-export function suspendDriver(token: string, id: string, reason: string): Promise<unknown> {
+export function suspendDriver(token: string, id: string, reason: string): Promise<DriverAccount> {
   return request(token, driverPath(id, 'suspend'), 'POST', { reason })
 }
-export function reactivateDriver(token: string, id: string): Promise<unknown> {
+export function reactivateDriver(token: string, id: string): Promise<DriverAccount> {
   return request(token, driverPath(id, 'reactivate'), 'POST')
 }
-export function changeDriverVehicle(token: string, id: string, vehicleId: string): Promise<unknown> {
+export function changeDriverVehicle(token: string, id: string, vehicleId: string): Promise<DriverAccount> {
   return request(token, driverPath(id, 'vehicle'), 'POST', { vehicle_id: vehicleId })
 }
-export function resetDriverPin(token: string, id: string, pin: string): Promise<unknown> {
+export function resetDriverPin(token: string, id: string, pin: string): Promise<DriverAccount> {
   return request(token, driverPath(id, 'pin'), 'POST', { pin })
 }
 export function fetchAdminLog(token: string, limit: number): Promise<ActivityEntry[]> {

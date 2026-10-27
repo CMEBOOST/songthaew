@@ -30,6 +30,12 @@ describe('buildAlerts', () => {
     const [b] = buildAlerts({ vehicles: [veh({ id: 'M-01', connection_state: 'stale', last_updated: iso(179) })], pendingCount: 0, newReportCount: 0, now: NOW })
     expect(b.title).toBe('รถ M-01 ไม่ส่งพิกัดมา 2 นาที')
   })
+  it('omits the duration when last_updated is missing or invalid', () => {
+    for (const last_updated of [null, undefined, 'not-a-date']) {
+      const [a] = buildAlerts({ vehicles: [veh({ id: 'M-01', connection_state: 'stale', last_updated })], pendingCount: 0, newReportCount: 0, now: NOW })
+      expect(a.title).toBe('รถ M-01 ไม่ส่งพิกัด')
+    }
+  })
   it('orders high, then pending, then reports', () => {
     const alerts = buildAlerts({ vehicles: [veh({ id: 'a', connection_state: 'stale' })], pendingCount: 2, newReportCount: 3, now: NOW })
     expect(alerts.map(a => a.id)).toEqual(['stale-a', 'pending', 'reports'])

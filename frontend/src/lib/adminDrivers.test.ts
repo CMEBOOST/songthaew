@@ -3,7 +3,7 @@ import {
   AdminError, SUSPEND_REASONS, actionsFor, approveDriver, changeDriverVehicle, combineSuspendReason, countByStatus,
   describeActivity, fetchAdminLog, fetchDrivers, reactivateDriver, rejectDriver, resetDriverPin, statusLabel, suspendDriver,
 } from './adminDrivers'
-import type { ActivityEntry, DriverAccount } from './adminDrivers'
+import type { ActivityEntry, DriverAccount, RejectResult } from './adminDrivers'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -34,7 +34,17 @@ describe('endpoints', () => {
       expect(String(url)).toMatch(new RegExp(`/api/admin/drivers/d1/${name}$`))
       expect(init.method).toBe('POST')
       expect(init.headers.Authorization).toBe('Bearer tok')
+      expect(init.body).toBeUndefined()
+      expect(init.headers['Content-Type']).toBeUndefined()
     }
+  })
+  it('returns the parsed account or reject result', async () => {
+    const account: DriverAccount = { id: 'd1', username: 'u', status: 'active', status_note: null, vehicle_id: 'M-01', route_id: 'r1', created_at: null, last_login_at: null }
+    stub(account)
+    await expect(approveDriver('tok', 'd1')).resolves.toEqual(account)
+    const result: RejectResult = { username: 'u', vehicle_id: 'M-01', vehicle_deleted: true }
+    stub(result)
+    await expect(rejectDriver('tok', 'd1')).resolves.toEqual(result)
   })
   it('suspend sends the reason', async () => {
     const f = stub({})
@@ -89,6 +99,7 @@ describe('errors', () => {
     const err = await fetchAdminLog('tok', 5).catch((e: unknown) => e) as AdminError
     expect(err).toBeInstanceOf(AdminError)
     expect(err.status).toBe(0)
+    expect(err.message).toBe('เชื่อมต่อไม่สำเร็จ')
   })
 })
 

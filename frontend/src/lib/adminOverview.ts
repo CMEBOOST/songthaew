@@ -12,10 +12,12 @@ export type Alert = {
 
 const isStale = (v: Vehicle) => v.status === 'running' && v.connection_state === 'stale'
 
+// '' when the timestamp is missing or invalid, so the title can omit the duration.
 function ageText(lastUpdated: string | null | undefined, now: number): string {
   const parsed = lastUpdated ? Date.parse(lastUpdated) : NaN
-  const seconds = Number.isNaN(parsed) ? 0 : Math.max(0, Math.floor((now - parsed) / 1000))
-  return seconds < 60 ? `${seconds} วินาที` : `${Math.floor(seconds / 60)} นาที`
+  if (Number.isNaN(parsed)) return ''
+  const seconds = Math.max(0, Math.floor((now - parsed) / 1000))
+  return seconds < 60 ? ` ${seconds} วินาที` : ` ${Math.floor(seconds / 60)} นาที`
 }
 
 export function buildAlerts(input: { vehicles: Vehicle[]; pendingCount: number; newReportCount: number; now?: number }): Alert[] {
@@ -23,7 +25,7 @@ export function buildAlerts(input: { vehicles: Vehicle[]; pendingCount: number; 
   const alerts: Alert[] = input.vehicles.filter(isStale).map(v => ({
     id: `stale-${v.id}`,
     severity: 'high',
-    title: `รถ ${v.id} ไม่ส่งพิกัดมา ${ageText(v.last_updated, now)}`,
+    title: `รถ ${v.id} ไม่ส่งพิกัด${ageText(v.last_updated, now) && `มา${ageText(v.last_updated, now)}`}`,
     detail: `สาย ${v.route_id}`,
     action: { label: 'ดูบนแผนที่', page: 'home', vehicleId: v.id },
   }))
