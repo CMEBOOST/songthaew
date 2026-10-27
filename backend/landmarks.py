@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ LON_RANGE = (95.0, 110.0)
 LAT_RANGE = (5.0, 25.0)
 DEFAULT_PRIORITY = 1
 
-_cache: dict[Path, tuple[int, list[dict[str, Any]]]] = {}
+_cache: dict[Path, tuple[tuple[int, int], list[dict[str, Any]]]] = {}
 _warned: set[Path] = set()
 
 
@@ -23,10 +24,22 @@ def clear_cache() -> None:
     _warned.clear()
 
 
+# Sara am typed as nikhahit + sara aa (optionally with a tone mark in between or before) is folded into U+0E33.
+_NIKHAHIT_SARA_AA = re.compile("ํ([่-๋]?)า")
+
+
+def _fold_sara_am(name: str) -> str:
+    return _NIKHAHIT_SARA_AA.sub(lambda match: "ำ" + match.group(1), name)
+
+
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) else None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _priority(value: Any) -> int:
@@ -54,14 +67,14 @@ def _parse_feature(feature: Any) -> dict[str, Any] | None:
     name = properties.get("name")
     if not isinstance(name, str):
         return None
-    name = unicodedata.normalize("NFC", name).strip()
+    name = _fold_sara_am(unicodedata.normalize("NFC", name)).strip()
     if not name:
         return None
     return {"name": name, "priority": _priority(properties.get("priority")), "latitude": lat, "longitude": lon}
 
 
 def _read(path: Path) -> list[dict[str, Any]]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     features = data.get("features") if isinstance(data, dict) else None
     if not isinstance(features, list):
         raise ValueError("expected a FeatureCollection with a features list")
@@ -71,23 +84,24 @@ def _read(path: Path) -> list[dict[str, Any]]:
 def load_landmarks(path: Path) -> list[dict[str, Any]]:
     """Return the valid landmarks in file order; never raises. Re-reads only when the file's mtime changes."""
     try:
-        mtime = path.stat().st_mtime_ns
+        stat = path.stat()
+        mtime = (stat.st_mtime_ns, stat.st_size)
     except OSError as error:
         _cache.pop(path, None)
         _warn_once(path, error)
         return []
     cached = _cache.get(path)
     if cached and cached[0] == mtime:
-        return cached[1]
+        return list(cached[1])
     try:
         items = _read(path)
-    except (OSError, ValueError) as error:  # JSON errors and UnicodeDecodeError are ValueErrors
+    except Exception as error:  # never raise: bad JSON, bad encoding, RecursionError from deep nesting, ...
         _cache[path] = (mtime, [])
         _warn_once(path, error)
         return []
     _warned.discard(path)
     _cache[path] = (mtime, items)
-    return items
+    return list(items)
 
 
 def _warn_once(path: Path, error: Exception) -> None:

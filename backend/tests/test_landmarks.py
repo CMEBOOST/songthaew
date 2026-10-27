@@ -30,8 +30,8 @@ def clear_cache():
 
 
 def test_a_valid_file_returns_name_priority_and_swapped_to_lat_lon(tmp_path):
-    path = write(tmp_path / "l.geojson", feature("ตลาด", 104.85, 15.23, priority=2))
-    assert load_landmarks(path) == [{"name": "ตลาด", "priority": 2, "latitude": 15.23, "longitude": 104.85}]
+    path = write(tmp_path / "l.geojson", feature("\u0e15\u0e25\u0e32\u0e14", 104.85, 15.23, priority=2))
+    assert load_landmarks(path) == [{"name": "\u0e15\u0e25\u0e32\u0e14", "priority": 2, "latitude": 15.23, "longitude": 104.85}]
 
 
 def test_file_order_is_kept(tmp_path):
@@ -81,17 +81,60 @@ def test_blank_or_missing_name_is_skipped(tmp_path, name):
 
 
 def test_name_is_stripped_and_nfc_normalised(tmp_path):
-    # Thai marks in a non-canonical order (sara u before mai ek) are reordered by NFC, so the same name always compares equal.
-    typed = "ทุ่"
+    # Tone mark typed before sara u: NFC reorders the marks (combining class 103 before 107).
+    typed = "\u0e17\u0e48\u0e38"
+    assert unicodedata.normalize("NFC", typed) != typed
     path = write(tmp_path / "l.geojson", feature(f"  {typed}  "))
-    name = load_landmarks(path)[0]["name"]
-    assert name == unicodedata.normalize("NFC", typed)
-    assert name == name.strip()
+    assert load_landmarks(path)[0]["name"] == "\u0e17\u0e38\u0e48"
+
+
+@pytest.mark.parametrize("typed,expected", [
+    ("\u0e19\u0e49\u0e4d\u0e32", "\u0e19\u0e49\u0e33"),  # tone + nikhahit + sara aa
+    ("\u0e19\u0e4d\u0e49\u0e32", "\u0e19\u0e33\u0e49"),  # nikhahit + tone + sara aa
+    ("\u0e19\u0e4d\u0e32", "\u0e19\u0e33"),  # nikhahit + sara aa
+    ("\u0e19\u0e33\u0e49", "\u0e19\u0e33\u0e49"),  # already sara am
+])
+def test_sara_am_written_as_nikhahit_plus_sara_aa_is_folded(tmp_path, typed, expected):
+    path = write(tmp_path / "l.geojson", feature(typed))
+    assert load_landmarks(path)[0]["name"] == expected
+
+
+def test_a_bom_file_loads(tmp_path):
+    path = tmp_path / "l.geojson"
+    path.write_bytes(b"\xef\xbb\xbf" + json.dumps({"features": [feature("A")]}).encode("utf-8"))
+    assert [item["name"] for item in load_landmarks(path)] == ["A"]
+
+
+def test_a_huge_integer_coordinate_is_skipped_not_raised(tmp_path):
+    path = tmp_path / "l.geojson"
+    path.write_text('{"features": [{"geometry": {"type": "Point", "coordinates": [' + "9" * 400 + ', 15.2]}, "properties": {"name": "big"}}]}', encoding="utf-8")
+    assert load_landmarks(path) == []
+
+
+def test_deeply_nested_json_returns_empty(tmp_path):
+    path = tmp_path / "l.geojson"
+    path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+    assert load_landmarks(path) == []
+
+
+def test_callers_cannot_mutate_the_cache(tmp_path):
+    path = write(tmp_path / "l.geojson", feature("A"))
+    load_landmarks(path).clear()
+    assert len(load_landmarks(path)) == 1
+
+
+def test_a_size_change_with_the_same_mtime_is_reread(tmp_path):
+    path = write(tmp_path / "l.geojson", feature("A"))
+    stamp = path.stat().st_mtime_ns
+    load_landmarks(path)
+    write(path, feature("A"), feature("B"))
+    os.utime(path, ns=(stamp, stamp))
+    assert len(load_landmarks(path)) == 2
 
 
 def test_decomposed_latin_name_is_composed(tmp_path):
-    path = write(tmp_path / "l.geojson", feature("é"))
-    assert load_landmarks(path)[0]["name"] == "é"
+    path = write(tmp_path / "l.geojson", feature("e\u0301"))
+    assert load_landmarks(path)[0]["name"] == "\u00e9"
 
 
 @pytest.mark.parametrize("value,expected", [
@@ -140,11 +183,11 @@ def test_cache_rereads_only_after_the_mtime_changes(tmp_path):
     path = write(tmp_path / "l.geojson", feature("first"))
     stamp = path.stat().st_mtime_ns
     assert [item["name"] for item in load_landmarks(path)] == ["first"]
-    write(path, feature("second"))
+    write(path, feature("later"))
     os.utime(path, ns=(stamp, stamp))  # same mtime: the cached answer is still served
     assert [item["name"] for item in load_landmarks(path)] == ["first"]
     os.utime(path, ns=(stamp + 5_000_000_000, stamp + 5_000_000_000))
-    assert [item["name"] for item in load_landmarks(path)] == ["second"]
+    assert [item["name"] for item in load_landmarks(path)] == ["later"]
 
 
 def test_the_shipped_file_loads_twelve_unique_landmarks_inside_ubon():
@@ -160,11 +203,11 @@ def test_the_shipped_file_loads_twelve_unique_landmarks_inside_ubon():
 def test_endpoint_returns_the_list_without_a_token(client, tmp_path, monkeypatch):
     from backend import main
 
-    path = write(tmp_path / "l.geojson", feature("ตลาด", priority=3))
+    path = write(tmp_path / "l.geojson", feature("\u0e15\u0e25\u0e32\u0e14", priority=3))
     monkeypatch.setattr(main, "LANDMARKS_FILE", path)
     response = client.get("/api/landmarks")
     assert response.status_code == 200
-    assert response.json() == [{"name": "ตลาด", "priority": 3, "latitude": 15.23, "longitude": 104.85}]
+    assert response.json() == [{"name": "\u0e15\u0e25\u0e32\u0e14", "priority": 3, "latitude": 15.23, "longitude": 104.85}]
 
 
 def test_endpoint_serves_the_shipped_file(client):
