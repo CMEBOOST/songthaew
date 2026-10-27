@@ -33,6 +33,7 @@ from backend.auth import (  # noqa: E402
 )
 from backend.bodylimit import ReportBodyLimit  # noqa: E402
 from backend.geometry import detect_direction, route_endpoints  # noqa: E402
+from backend.landmarks import load_landmarks  # noqa: E402
 from backend.ratelimit import (  # noqa: E402
     AttemptLimiter,
     client_ip,
@@ -72,6 +73,7 @@ from backend.storage import Storage, StorageConflict  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(__file__).resolve().parent / "data"
 SEED_FILE = DATA_DIR / "seed.json"
+LANDMARKS_FILE = DATA_DIR / "landmarks" / "landmarks.geojson"
 RUNTIME_FILE = DATA_DIR / "runtime.json"
 storage = Storage(RUNTIME_FILE, SEED_FILE, cache_seconds=60)
 # Looked up through the module global on every call so a replaced storage (tests) is honoured.
@@ -315,6 +317,11 @@ def health() -> dict[str, str]:
 @app.get("/api/routes")
 def list_routes() -> list[dict[str, Any]]:
     return storage.list_routes()
+
+
+@app.get("/api/landmarks")
+def list_landmarks() -> list[dict[str, Any]]:
+    return load_landmarks(LANDMARKS_FILE)
 
 
 @app.get("/api/routes/{route_id}/geometry/{direction}")

@@ -1,4 +1,4 @@
-import type { Point, RouteData, Stop } from '../types'
+import type { Point } from '../types'
 
 export function interpolate(points: Point[], progress: number): Point | null {
   if (points.length < 2) return null
@@ -8,14 +8,6 @@ export function interpolate(points: Point[], progress: number): Point | null {
   const start = points[index]
   const end = points[index + 1]
   return [start[0] + (end[0] - start[0]) * ratio, start[1] + (end[1] - start[1]) * ratio]
-}
-
-export function routeStops(route: RouteData, geometry: Point[]): Stop[] {
-  if (geometry.length < 2) return []
-  return [
-    { name: `ต้นทาง • ${route.origin_name ?? route.name}`, position: geometry[0] },
-    { name: `ปลายทาง • ${route.destination_name ?? route.name}`, position: geometry[geometry.length - 1] },
-  ]
 }
 
 function squaredMeters(a: Point, b: Point): number {
