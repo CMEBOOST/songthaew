@@ -69,7 +69,10 @@ def test_admin_token_is_rejected_after_the_role_changed(client):
 
 def test_driver_token_cannot_control_a_vehicle_the_driver_no_longer_has(client, token):
     change_driver("driver-demo", vehicle_id="M-02")
-    assert send(client, token).status_code == 403
+    response = send(client, token)
+    assert response.status_code == 401
+    assert "sign in again" in response.json()["detail"]
+    assert response.headers["www-authenticate"] == "Bearer"
 
 
 def test_an_account_without_a_status_field_counts_as_active(client, token):

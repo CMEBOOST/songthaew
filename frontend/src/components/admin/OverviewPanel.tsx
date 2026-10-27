@@ -71,7 +71,7 @@ export function OverviewPanel({ token, vehicles, routes, drivers, pendingCount, 
   const routeRows = routeSummary(routes, vehicles)
   const selected = vehicles.find(v => v.id === selectedId) ?? null
   const selectedRoute = selected ? routes.find(r => r.id === selected.route_id) : undefined
-  const selectedDriver = selected ? drivers.find(d => d.status === 'active' && d.vehicle_id === selected.id) : undefined
+  const selectedDriver = selected ? drivers.find(d => d.status === 'active' && d.vehicle_id?.toLowerCase() === selected.id.toLowerCase()) : undefined
 
   const runAction = (alert: Alert) => {
     const { page, vehicleId } = alert.action

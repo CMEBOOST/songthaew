@@ -364,3 +364,33 @@ def test_login_with_nul_username_is_401_not_500(sb):
 def test_registration_rejects_control_characters_in_vehicle_id(sb):
     assert register(sb, vehicle_id="Z\x00-01").status_code == 422
     assert register(sb, username="okdriver", vehicle_id="7-02").status_code == 200
+
+
+def test_find_driver_reads_status_note_only_for_inactive_accounts_and_survives_a_missing_column(tmp_path):
+    client = make_client()
+    storage = Storage(tmp_path / "unused.json", client=client)
+    real_table = client.table
+    selects = []
+
+    def table(name):
+        query = real_table(name)
+        original = query.select
+
+        def select(columns="*"):
+            selects.append((name, columns))
+            if "status_note" in columns:
+                raise RuntimeError("column accounts.status_note does not exist")
+            return original(columns)
+
+        query.select = select
+        return query
+
+    client.table = table
+    client.tables["accounts"].append({"id": "00000000-0000-4000-8000-0000000000a1", "username": "admin",
+                                      "pin_hash": "h", "role": "admin", "status": "active"})
+    client.tables["accounts"].append({"id": "00000000-0000-4000-8000-0000000000b1", "username": "sleepy",
+                                      "pin_hash": "h", "role": "driver", "status": "inactive"})
+    assert storage.find_driver("admin")["status"] == "active"
+    assert not any("status_note" in columns for _, columns in selects)
+    found = storage.find_driver("sleepy")
+    assert found["status"] == "inactive" and found["status_note"] is None

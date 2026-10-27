@@ -131,8 +131,9 @@ export function combineSuspendReason(choice: string, other: string): string {
 // Suspending does not release a vehicle and the backend rejects any other owner, so every account with a vehicle_id owns it
 // (this includes the selected driver's own vehicle).
 export function availableVehicles<T extends { id: string }>(vehicles: T[], drivers: DriverAccount[]): T[] {
-  const taken = new Set(drivers.filter(d => d.vehicle_id).map(d => d.vehicle_id))
-  return vehicles.filter(v => !taken.has(v.id))
+  // JSON mode stores the spelling the driver typed, so compare ignoring case.
+  const taken = new Set(drivers.filter(d => d.vehicle_id).map(d => d.vehicle_id!.toLowerCase()))
+  return vehicles.filter(v => !taken.has(v.id.toLowerCase()))
 }
 
 // A form opened for one driver must never act on another.

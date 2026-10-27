@@ -203,3 +203,35 @@ def test_create_driver_account_stores_pending_and_created_vehicle_flag(store):
     plain = store.create_driver_account({"username": "old", "pin_hash": "h", "vehicle_id": "V-01"}, None)
     assert plain["status"] == "active"
     assert store.get_account(plain["id"])["created_vehicle"] is False
+
+
+def test_changing_vehicle_then_rejecting_keeps_the_new_fleet_vehicle_and_cleans_the_abandoned_one(store):
+    account_id = register(store, "pat", "X-99", status="pending", created_vehicle=True, new_vehicle=True)
+    assert store.assign_vehicle(account_id, "v-02") == "V-02"
+    assert store.get_account(account_id)["created_vehicle"] is False
+    assert "X-99" not in vehicle_ids(store)  # nobody owns it and it has no history
+    result = store.reject_pending_account(account_id)
+    assert result == {"username": "pat", "vehicle_id": "V-02", "vehicle_deleted": False}
+    assert "V-02" in vehicle_ids(store)
+    assert store.get_account(account_id) is None
+
+
+def test_changing_away_from_a_created_vehicle_with_history_keeps_it(store):
+    account_id = register(store, "pat", "X-98", status="pending", created_vehicle=True, new_vehicle=True)
+    if store.client is None:
+        vehicle = store.get_vehicle("X-98")
+        vehicle["location"] = {"latitude": 15.0, "longitude": 104.0, "accuracy": 5}
+        store.update_vehicle(vehicle)
+    else:
+        store.client.tables["vehicle_locations"] = [{"vehicle_id": "X-98", "latitude": 15.0, "longitude": 104.0}]
+    store.assign_vehicle(account_id, "V-03")
+    assert "X-98" in vehicle_ids(store)
+    assert not store.vehicle_driver_exists("X-98")
+    assert store.get_account(account_id)["created_vehicle"] is False
+
+
+def test_reassigning_the_same_vehicle_changes_nothing(store):
+    account_id = register(store, "pat", "X-97", status="pending", created_vehicle=True, new_vehicle=True)
+    store.assign_vehicle(account_id, "x-97")
+    assert store.get_account(account_id)["created_vehicle"] is True
+    assert "X-97" in vehicle_ids(store)

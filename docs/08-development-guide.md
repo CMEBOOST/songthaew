@@ -101,7 +101,7 @@ Backend ลบข้อมูลที่เก่าเกินกำหนด
 
 ### Migration ที่ต้องรันก่อนใช้บน Supabase
 
-รัน `backend/migrations/004_admin_panel.sql` ใน Supabase SQL Editor หนึ่งครั้ง (หลัง 001 และ 003) เพิ่มสถานะ `pending`, คอลัมน์ `status_note`, `status_changed_at`, `created_vehicle` ในตาราง `accounts` และสร้างตาราง `admin_log` (RLS เปิด ไม่มี policy) รันซ้ำได้ ไม่ลบข้อมูล บัญชีเดิมคง `active` ถ้ายังไม่รัน การสมัครและหน้า admin จะใช้ไม่ได้ ส่วนโหมด JSON ไม่ต้องรัน
+รัน `backend/migrations/004_admin_panel.sql` ใน Supabase SQL Editor หนึ่งครั้ง (หลัง 001 และ 003) เพิ่มสถานะ `pending`, คอลัมน์ `status_note`, `status_changed_at`, `created_vehicle` ในตาราง `accounts` และสร้างตาราง `admin_log` (RLS เปิด ไม่มี policy) รันซ้ำได้ ไม่ลบข้อมูล บัญชีเดิมคง `active` ถ้ายังไม่รัน backend ยังเริ่มทำงานและเข้าสู่ระบบได้ (ไม่อ่านคอลัมน์ `status_note` ถ้าบัญชีไม่ได้ถูกระงับ) แต่การสมัคร (ติด constraint สถานะเดิม) ฟีเจอร์คนขับของหน้า admin และบันทึกการกระทำ admin จะใช้ไม่ได้ ต้องรันก่อนใช้งานหรือ deploy โค้ดนี้ ส่วนโหมด JSON ไม่ต้องรัน
 
 หมายเหตุ: `admin_log.admin_id` เป็น `text` ไม่ใช่ `uuid` ตามที่สเปกเขียนไว้เดิม เพราะโหมด JSON ใช้รหัสแบบ `driver-<ชื่อ>` ซึ่งไม่ใช่ uuid ชนิด text รองรับทั้งสองแบบ
 

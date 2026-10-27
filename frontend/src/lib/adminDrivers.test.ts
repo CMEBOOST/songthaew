@@ -161,6 +161,11 @@ describe('driver page helpers', () => {
     expect(availableVehicles(vehicles, list).map(v => v.id)).toEqual(['V4'])
   })
 
+  it('availableVehicles compares vehicle ids ignoring case', () => {
+    const typed = [mk('a', 'active', 'm-02')]
+    expect(availableVehicles([{ id: 'M-02' }, { id: 'M-03' }], typed).map(v => v.id)).toEqual(['M-03'])
+  })
+
   it('formStillValid only when the form driver is the selected one', () => {
     expect(formStillValid('a', 'a')).toBe(true)
     expect(formStillValid('a', 'b')).toBe(false)

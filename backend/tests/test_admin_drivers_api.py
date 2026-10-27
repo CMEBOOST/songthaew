@@ -253,7 +253,7 @@ def test_change_vehicle_conflict_missing_and_old_token_rejected(api, admin, free
     changed = act(api, admin, account_id, "vehicle", {"vehicle_id": free_vehicle})
     assert changed.status_code == 200 and changed.json()["vehicle_id"] == free_vehicle
     # The old token still names Z-01, which this account no longer owns.
-    assert api.post("/api/vehicles/Z-01/status", json={"status": "offline"}, headers=old_token).status_code == 403
+    assert api.post("/api/vehicles/Z-01/status", json={"status": "offline"}, headers=old_token).status_code == 401
     entries = [r for r in log_rows() if r["action"] == "driver.vehicle"]
     assert [e["detail"] for e in entries] == [{"from": "Z-01", "to": free_vehicle}]
     assert [e["action"] for e in log_rows()].count("driver.vehicle") == 1

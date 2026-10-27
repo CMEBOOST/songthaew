@@ -214,10 +214,17 @@ class Storage:
         pattern = exact_ilike(username)
         if pattern is None:
             return None
-        result = self.client.table("accounts").select("id,username,pin_hash,role,status,status_note").ilike("username", pattern).limit(1).execute()
+        # status_note comes from migration 004; the backend must still start (and let others sign in) before it is run.
+        result = self.client.table("accounts").select("id,username,pin_hash,role,status").ilike("username", pattern).limit(1).execute()
         if not result.data:
             return None
         account = result.data[0]
+        if (account.get("status") or "active") == "inactive":
+            try:
+                notes = self.client.table("accounts").select("status_note").eq("id", account["id"]).limit(1).execute().data
+                account["status_note"] = notes[0].get("status_note") if notes else None
+            except Exception:
+                logger.warning("Could not read status_note (has migration 004 been run?)", exc_info=True)
         vehicle = self.client.table("vehicles").select("id").eq("account_id", account["id"]).limit(1).execute()
         return {
             "id": str(account["id"]),
@@ -537,14 +544,21 @@ class Storage:
                 self.client.table("vehicles").update({"account_id": normalised}).eq("id", vehicle["id"]).execute()
             raise
         deleted = False
-        if vehicle is not None and account.get("created_vehicle") and self._vehicle_is_unused(vehicle):
-            try:
-                # Only if still unclaimed: a vehicle someone else linked in the meantime must survive.
-                removed = self.client.table("vehicles").delete().eq("id", vehicle["id"]).is_("account_id", "null").execute()
-                deleted = bool(removed.data)
-            except Exception:
-                logger.warning("Could not remove vehicle %s after rejecting its registration", vehicle["id"], exc_info=True)
+        if vehicle is not None and account.get("created_vehicle"):
+            deleted = self._delete_abandoned_vehicle(vehicle)
         return {"username": account["username"], "vehicle_id": vehicle["id"] if vehicle else None, "vehicle_deleted": deleted}
+
+    def _delete_abandoned_vehicle(self, vehicle: dict[str, Any]) -> bool:
+        """Delete an unowned vehicle row without position, trip or history (Supabase only); True when it was removed."""
+        try:
+            if vehicle.get("status", "offline") != "offline" or not self._vehicle_is_unused(vehicle):
+                return False
+            # Only if still unclaimed: a vehicle someone else linked in the meantime must survive.
+            removed = self.client.table("vehicles").delete().eq("id", vehicle["id"]).is_("account_id", "null").execute()
+            return bool(removed.data)
+        except Exception:
+            logger.warning("Could not remove abandoned vehicle %s", vehicle["id"], exc_info=True)
+            return False
 
     def _vehicle_is_unused(self, vehicle: dict[str, Any]) -> bool:
         """True when a vehicle row has no position, no trip and no location history (Supabase only)."""
@@ -572,7 +586,23 @@ class Storage:
                     raise LookupError("vehicle")
                 if any(d is not item and (d.get("vehicle_id") or "").lower() == vehicle["id"].lower() for d in data["drivers"]):
                     raise StorageConflict("vehicle")
-                item["vehicle_id"] = vehicle["id"]
+                previous_id = item.get("vehicle_id")
+                if (previous_id or "").lower() != vehicle["id"].lower():
+                    # The new vehicle belongs to the fleet, so a later rejection must never delete it.
+                    abandoned = item.get("created_vehicle") and previous_id
+                    item["created_vehicle"] = False
+                    item["vehicle_id"] = vehicle["id"]
+                    if abandoned:
+                        old = next((v for v in data["vehicles"] if v["id"] == previous_id), None)
+                        location = (old or {}).get("location") or {}
+                        if (
+                            old is not None and old.get("status", "offline") == "offline"  # a running one is stopped by the caller first
+                            and location.get("latitude") is None and location.get("longitude") is None
+                            and not any((d.get("vehicle_id") or "").lower() == previous_id.lower() for d in data["drivers"])
+                        ):
+                            data["vehicles"] = [v for v in data["vehicles"] if v is not old]
+                else:
+                    item["vehicle_id"] = vehicle["id"]
                 self._write_json(data)
             return vehicle["id"]
         normalised = self._account_uuid(account_id)
@@ -587,7 +617,9 @@ class Storage:
             if str(target["account_id"]) == normalised:
                 return target["id"]
             raise StorageConflict("vehicle")
-        previous = self.client.table("vehicles").select("id").eq("account_id", normalised).execute().data or []
+        previous = self.client.table("vehicles").select("id,status,current_latitude,current_longitude").eq("account_id", normalised).execute().data or []
+        owner = self.client.table("accounts").select("created_vehicle").eq("id", normalised).limit(1).execute().data
+        was_created = bool(owner and owner[0].get("created_vehicle"))
         self.client.table("vehicles").update({"account_id": None}).eq("account_id", normalised).execute()
         try:
             linked = self.client.table("vehicles").update({"account_id": normalised}).eq("id", target["id"]).is_("account_id", "null").execute()
@@ -601,6 +633,10 @@ class Storage:
             if is_unique_violation(error):
                 raise StorageConflict("vehicle") from error
             raise
+        self.client.table("accounts").update({"created_vehicle": False}).eq("id", normalised).execute()
+        if was_created:
+            for row in previous:
+                self._delete_abandoned_vehicle(row)
         return target["id"]
 
     def append_admin_log(self, admin_id: str, action: str, target: str, detail: dict[str, Any] | None = None) -> None:
