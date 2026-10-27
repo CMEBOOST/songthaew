@@ -457,8 +457,11 @@ class Storage:
             "created_vehicle": bool(account.get("created_vehicle")),
         }
 
-    def set_account_status(self, account_id: str, status: str, note: str | None = None) -> None:
-        """Change an account's status; the note (the suspension reason) is kept only while the status is inactive."""
+    def set_account_status(self, account_id: str, status: str, note: str | None = None, expected: str | None = None) -> bool:
+        """Change an account's status; the note (the suspension reason) is kept only while the status is inactive.
+
+        With `expected`, nothing changes unless the account is currently in that status; returns False then.
+        """
         note = note if status == "inactive" else None
         changed_at = datetime.now(timezone.utc).isoformat()
         if self.client is None:
@@ -466,18 +469,23 @@ class Storage:
                 data = self._read_json()
                 for item in data["drivers"]:
                     if str(item.get("id")) == account_id:
+                        if expected is not None and item.get("status", "active") != expected:
+                            return False
                         item["status"] = status
                         item["status_note"] = note
                         item["status_changed_at"] = changed_at
                         self._write_json(data)
-                        return
-            return
+                        return True
+            return False
         normalised = self._account_uuid(account_id)
         if normalised is None:
-            return
-        self.client.table("accounts").update(
+            return False
+        query = self.client.table("accounts").update(
             {"status": status, "status_note": note, "status_changed_at": changed_at}
-        ).eq("id", normalised).execute()
+        ).eq("id", normalised)
+        if expected is not None:
+            query = query.eq("status", expected)
+        return bool(query.execute().data)
 
     def reject_pending_account(self, account_id: str) -> dict[str, Any]:
         """Delete a pending account and release its vehicle.
@@ -521,7 +529,9 @@ class Storage:
             # The foreign key also does this (on delete set null); doing it first keeps both stores alike.
             self.client.table("vehicles").update({"account_id": None}).eq("id", vehicle["id"]).execute()
         try:
-            self.client.table("accounts").delete().eq("id", normalised).execute()
+            removed_account = self.client.table("accounts").delete().eq("id", normalised).eq("status", "pending").execute()
+            if not removed_account.data:
+                raise StorageConflict("status")
         except Exception:
             if vehicle is not None:
                 self.client.table("vehicles").update({"account_id": normalised}).eq("id", vehicle["id"]).execute()

@@ -573,36 +573,42 @@ async def admin_list_drivers(
     return await asyncio.to_thread(storage.list_driver_accounts, status)
 
 
-def change_status(admin_id: str, account_id: str, action: str, note: str | None = None) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """Move a driver account to the status `action` leads to; returns the new view and a vehicle taken offline."""
+def change_status(admin_id: str, account_id: str, action: str, note: str | None = None) -> dict[str, Any] | None:
+    """Move a driver account to the status `action` leads to; returns a vehicle taken offline, if any."""
     account = load_driver_account(account_id)
     require_status(action, account)
-    _, new_status = admin_accounts.TRANSITIONS[action]
-    storage.set_account_status(account_id, new_status, note)
-    stopped = stop_running_vehicle(account["vehicle_id"]) if new_status == "inactive" else None
+    required, new_status = admin_accounts.TRANSITIONS[action]
+    # The guard makes the change atomic: of two simultaneous identical requests only one succeeds.
+    if not storage.set_account_status(account_id, new_status, note, expected=required):
+        current = storage.get_account(account_id)
+        if current is None:
+            raise HTTPException(status_code=404, detail=NOT_A_DRIVER)
+        raise HTTPException(status_code=409, detail=admin_accounts.conflict_message(current["status"]))
+    # Drop the cached answer first, so a ping arriving while the vehicle is stopped is refused.
     invalidate_account(account_id)
+    stopped = stop_running_vehicle(account["vehicle_id"]) if new_status == "inactive" else None
     detail = {"reason": note} if action == "suspend" else None
     write_admin_log(admin_id, f"driver.{action}", account["username"], detail)
-    return driver_view(account_id), stopped
+    return stopped
 
 
 @app.post("/api/admin/drivers/{account_id}/approve")
 async def admin_approve_driver(account_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
-    view, _ = await asyncio.to_thread(change_status, admin_id, account_id, "approve")
-    return view
+    await asyncio.to_thread(change_status, admin_id, account_id, "approve")
+    return await asyncio.to_thread(driver_view, account_id)
 
 
 @app.post("/api/admin/drivers/{account_id}/reactivate")
 async def admin_reactivate_driver(account_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
-    view, _ = await asyncio.to_thread(change_status, admin_id, account_id, "reactivate")
-    return view
+    await asyncio.to_thread(change_status, admin_id, account_id, "reactivate")
+    return await asyncio.to_thread(driver_view, account_id)
 
 
 @app.post("/api/admin/drivers/{account_id}/suspend")
 async def admin_suspend_driver(account_id: str, body: SuspendRequest, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
-    view, stopped = await asyncio.to_thread(change_status, admin_id, account_id, "suspend", body.reason)
-    await announce_offline(stopped)
-    return view
+    stopped = await asyncio.to_thread(change_status, admin_id, account_id, "suspend", body.reason)
+    await announce_offline(stopped)  # before building the view, which can fail if the account vanished meanwhile
+    return await asyncio.to_thread(driver_view, account_id)
 
 
 def reject_driver(admin_id: str, account_id: str) -> dict[str, Any]:
@@ -628,7 +634,7 @@ async def admin_reject_driver(account_id: str, admin_id: str = Depends(require_a
     return await asyncio.to_thread(reject_driver, admin_id, account_id)
 
 
-def change_vehicle(admin_id: str, account_id: str, vehicle_id: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def change_vehicle(admin_id: str, account_id: str, vehicle_id: str) -> dict[str, Any] | None:
     account = load_driver_account(account_id)
     if account["status"] not in admin_accounts.VEHICLE_CHANGE_STATUSES:
         raise HTTPException(status_code=409, detail=admin_accounts.conflict_message(account["status"]))
@@ -640,17 +646,19 @@ def change_vehicle(admin_id: str, account_id: str, vehicle_id: str) -> tuple[dic
     except LookupError as error:
         # The account was verified above, so what is missing now is the vehicle.
         raise HTTPException(status_code=404, detail="ไม่พบรถ") from error
-    stopped = stop_running_vehicle(previous) if previous and previous != new_id else None
-    invalidate_account(account_id)
+    if new_id == previous:
+        return None  # nothing changed: no cache drop, no log row
+    invalidate_account(account_id)  # before stopping the old vehicle, so a late ping is refused
+    stopped = stop_running_vehicle(previous)
     write_admin_log(admin_id, "driver.vehicle", account["username"], {"from": previous, "to": new_id})
-    return driver_view(account_id), stopped
+    return stopped
 
 
 @app.post("/api/admin/drivers/{account_id}/vehicle")
 async def admin_change_driver_vehicle(account_id: str, body: VehicleAssign, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
-    view, stopped = await asyncio.to_thread(change_vehicle, admin_id, account_id, body.vehicle_id)
+    stopped = await asyncio.to_thread(change_vehicle, admin_id, account_id, body.vehicle_id)
     await announce_offline(stopped)
-    return view
+    return await asyncio.to_thread(driver_view, account_id)
 
 
 def reset_pin(admin_id: str, account_id: str, pin: str) -> dict[str, Any]:

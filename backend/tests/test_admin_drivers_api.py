@@ -338,3 +338,129 @@ def test_log_failure_does_not_fail_the_action(api, admin, monkeypatch, caplog):
         response = act(api, admin, account_id, "approve")
     assert response.status_code == 200 and response.json()["status"] == "active"
     assert any("admin log" in record.getMessage().lower() for record in caplog.records)
+
+
+# ---------- fix round 1 ----------
+
+def skip_precheck(monkeypatch):
+    """Make the status pre-check pass although the account has changed (the double-click race)."""
+    monkeypatch.setattr(main, "require_status", lambda action, account: None)
+
+
+def test_double_approve_race_gives_one_success_one_409_and_one_log_row(api, admin, monkeypatch):
+    account_id = register(api)
+    assert act(api, admin, account_id, "approve").status_code == 200
+    skip_precheck(monkeypatch)
+    second = act(api, admin, account_id, "approve")
+    assert second.status_code == 409
+    assert second.json()["detail"] == "บัญชีนี้อยู่ในสถานะ ใช้งานอยู่ ทำรายการนี้ไม่ได้"
+    assert [r["action"] for r in log_rows()] == ["driver.approve"]
+
+
+def test_suspend_and_reactivate_races_are_guarded_too(api, admin, monkeypatch):
+    account_id = register(api)
+    act(api, admin, account_id, "approve")
+    assert act(api, admin, account_id, "suspend", {"reason": "x"}).status_code == 200
+    skip_precheck(monkeypatch)
+    assert act(api, admin, account_id, "suspend", {"reason": "y"}).status_code == 409
+    assert act(api, admin, account_id, "reactivate").status_code == 200
+    assert act(api, admin, account_id, "reactivate").status_code == 409
+    assert [r["action"] for r in log_rows()] == ["driver.reactivate", "driver.suspend", "driver.approve"]
+    assert main.storage.get_account(account_id)["status"] == "active"
+
+
+def test_reject_race_after_approval_is_409_and_keeps_the_account(api, admin, monkeypatch):
+    account_id = register(api)
+    act(api, admin, account_id, "approve")
+    skip_precheck(monkeypatch)
+    assert act(api, admin, account_id, "reject").status_code == 409
+    assert main.storage.get_account(account_id)["status"] == "active"
+    assert main.storage.get_account(account_id)["vehicle_id"] == "Z-01"
+    assert [r["action"] for r in log_rows()] == ["driver.approve"]
+
+
+def test_set_account_status_expected_guard(api):
+    account_id = register(api)
+    assert main.storage.set_account_status(account_id, "active", expected="inactive") is False
+    assert main.storage.get_account(account_id)["status"] == "pending"
+    assert main.storage.set_account_status(account_id, "active", expected="pending") is True
+    assert main.storage.get_account(account_id)["status"] == "active"
+
+
+def watch_cache_when_vehicle_is_stopped(monkeypatch, account_id):
+    seen = []
+    real = main.stop_running_vehicle
+
+    def spy(vehicle_id):
+        seen.append(account_id in auth._account_cache)
+        return real(vehicle_id)
+
+    monkeypatch.setattr(main, "stop_running_vehicle", spy)
+    return seen
+
+
+def test_suspend_drops_the_cached_account_before_stopping_the_vehicle(api, admin, monkeypatch):
+    account_id = register(api)
+    act(api, admin, account_id, "approve")
+    headers = worker_headers(api)
+    assert api.post("/api/vehicles/Z-01/status", json={"status": "running"}, headers=headers).status_code == 200
+    assert account_id in auth._account_cache  # primed by the authorised request
+    seen = watch_cache_when_vehicle_is_stopped(monkeypatch, account_id)
+    assert act(api, admin, account_id, "suspend", {"reason": "x"}).status_code == 200
+    assert seen == [False]
+
+
+def test_change_vehicle_drops_the_cached_account_before_stopping_the_old_vehicle(api, admin, monkeypatch, free_vehicle):
+    account_id = register(api)
+    act(api, admin, account_id, "approve")
+    headers = worker_headers(api)
+    assert api.post("/api/vehicles/Z-01/status", json={"status": "running"}, headers=headers).status_code == 200
+    assert account_id in auth._account_cache
+    seen = watch_cache_when_vehicle_is_stopped(monkeypatch, account_id)
+    assert act(api, admin, account_id, "vehicle", {"vehicle_id": free_vehicle}).status_code == 200
+    assert seen == [False]
+
+
+@pytest.mark.parametrize("reason", ["", "   ", "\t\n", "bad\x00reason", "bad\x07reason", "line\nbreak"])
+def test_suspend_reason_blank_or_control_characters_is_422(api, admin, reason):
+    account_id = register(api)
+    act(api, admin, account_id, "approve")
+    assert act(api, admin, account_id, "suspend", {"reason": reason}).status_code == 422
+    assert main.storage.get_account(account_id)["status"] == "active"
+
+
+def test_suspend_reason_is_stripped(api, admin):
+    account_id = register(api)
+    act(api, admin, account_id, "approve")
+    response = act(api, admin, account_id, "suspend", {"reason": "  ขับผิดกฎ  "})
+    assert response.status_code == 200 and response.json()["status_note"] == "ขับผิดกฎ"
+    assert log_rows()[0]["detail"] == {"reason": "ขับผิดกฎ"}
+
+
+def test_choosing_the_same_vehicle_changes_nothing(api, admin, broadcasts):
+    account_id = register(api)
+    act(api, admin, account_id, "approve")
+    headers = worker_headers(api)
+    assert api.post("/api/vehicles/Z-01/status", json={"status": "running"}, headers=headers).status_code == 200
+    broadcasts.clear()
+    before = len(log_rows())
+    response = act(api, admin, account_id, "vehicle", {"vehicle_id": "z-01"})
+    assert response.status_code == 200 and response.json()["vehicle_id"] == "Z-01"
+    assert len(log_rows()) == before
+    assert main.storage.get_vehicle("Z-01")["status"] == "running"
+    assert broadcasts == []
+
+
+def test_broadcast_goes_out_even_if_building_the_response_fails(api, admin, broadcasts, monkeypatch):
+    account_id = register(api)
+    act(api, admin, account_id, "approve")
+    headers = worker_headers(api)
+    assert api.post("/api/vehicles/Z-01/status", json={"status": "running"}, headers=headers).status_code == 200
+    broadcasts.clear()
+
+    def vanished(_account_id):
+        raise main.HTTPException(status_code=404, detail=main.NOT_A_DRIVER)
+
+    monkeypatch.setattr(main, "driver_view", vanished)
+    assert act(api, admin, account_id, "suspend", {"reason": "x"}).status_code == 404
+    assert [m["vehicle"]["id"] for m in broadcasts] == ["Z-01"]
