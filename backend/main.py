@@ -18,7 +18,7 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 import bcrypt  # noqa: E402
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import Response  # noqa: E402
+from fastapi.responses import JSONResponse, Response  # noqa: E402
 from fastapi.concurrency import run_in_threadpool  # noqa: E402
 
 from backend.auth import (  # noqa: E402
@@ -54,7 +54,18 @@ from backend.reports import (  # noqa: E402
     sniff_image_extension,
     strip_image_metadata,
 )
-from backend.schemas import DriverLogin, DriverRegistration, LocationUpdate, VehicleStatusUpdate, VisitReport  # noqa: E402
+from backend import admin_accounts  # noqa: E402
+from backend.auth import invalidate_account  # noqa: E402
+from backend.schemas import (  # noqa: E402
+    DriverLogin,
+    DriverRegistration,
+    LocationUpdate,
+    PinReset,
+    SuspendRequest,
+    VehicleAssign,
+    VehicleStatusUpdate,
+    VisitReport,
+)
 from backend.visits import is_bot, thai_day  # noqa: E402
 from backend.storage import Storage, StorageConflict  # noqa: E402
 
@@ -123,6 +134,7 @@ def configure_supabase_admin(admin_pin: str | None) -> None:
 DEFAULT_LOCATION_RETENTION_DAYS = 30
 DEFAULT_REPORT_RETENTION_DAYS = 90
 DEFAULT_VISIT_RETENTION_DAYS = 180
+DEFAULT_ADMIN_LOG_RETENTION_DAYS = 365
 RETENTION_INTERVAL_SECONDS = 6 * 60 * 60
 
 
@@ -153,6 +165,10 @@ def visit_retention_days() -> int:
     return max(days, 30) if days else 0  # the admin summary looks back 30 days
 
 
+def admin_log_retention_days() -> int:
+    return retention_days("ADMIN_LOG_RETENTION_DAYS", DEFAULT_ADMIN_LOG_RETENTION_DAYS)
+
+
 async def run_retention(now: datetime | None = None) -> dict[str, int]:
     """Delete GPS history and closed reports (with images) older than the configured number of days."""
     now = now or datetime.now(timezone.utc)
@@ -173,10 +189,17 @@ async def run_retention(now: datetime | None = None) -> dict[str, int]:
             result["visits"] = await asyncio.to_thread(storage.purge_old_visits, thai_day(now - timedelta(days=visit_days)))
         except Exception:
             logger.exception("Retention cleanup of visits failed")
+    log_days = admin_log_retention_days()
+    result["admin_log"] = 0
+    if log_days > 0:
+        try:
+            result["admin_log"] = await asyncio.to_thread(storage.purge_old_admin_log, (now - timedelta(days=log_days)).isoformat())
+        except Exception:
+            logger.exception("Retention cleanup of the admin log failed")
     if any(result.values()):
         logger.info(
-            "Retention cleanup removed %d location rows, %d closed reports and %d visit rows",
-            result["locations"], result["reports"], result["visits"],
+            "Retention cleanup removed %d location rows, %d closed reports, %d visit rows and %d admin log rows",
+            result["locations"], result["reports"], result["visits"], result["admin_log"],
         )
     return result
 
@@ -384,14 +407,15 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
         "pin_hash": bcrypt.hashpw(registration.pin.encode(), bcrypt.gensalt()).decode(),
         # Supabase links by the stored vehicle id, so use its exact spelling; JSON keeps what was typed.
         "vehicle_id": vehicle["id"] if storage.using_supabase else registration.vehicle_id,
-        "status": "active",
+        "status": "pending",
+        "created_vehicle": new_vehicle is not None,
     }
     try:
         created = storage.create_driver_account(driver, new_vehicle)
     except StorageConflict as conflict:
         message = "ชื่อผู้ใช้นี้ถูกใช้แล้ว" if str(conflict) == "username" else "รถคันนี้มีคนขับลงทะเบียนแล้ว"
         raise HTTPException(status_code=409, detail=message) from conflict
-    return {"driver_id": str(created["id"]), "vehicle_id": vehicle["id"], "route_id": route["id"]}
+    return {"driver_id": str(created["id"]), "vehicle_id": vehicle["id"], "route_id": route["id"], "status": "pending"}
 
 
 @app.post("/api/auth/driver")
@@ -401,7 +425,7 @@ def driver_login(credentials: DriverLogin, request: Request) -> dict[str, Any]:
     reject_if_limited(max(login_failures_by_ip.retry_after(ip), login_failures_by_user.retry_after(username)))
     driver = storage.find_driver(credentials.username)
     valid_pin = False
-    if driver is not None and driver.get("status") != "inactive":
+    if driver is not None:
         if driver.get("pin_hash"):
             valid_pin = bcrypt.checkpw(credentials.pin.encode(), driver["pin_hash"].encode())
         else:
@@ -411,6 +435,14 @@ def driver_login(credentials: DriverLogin, request: Request) -> dict[str, Any]:
         login_failures_by_user.record(username)
         raise HTTPException(status_code=401, detail="Invalid driver credentials")
     login_failures_by_user.reset(username)
+    # The PIN is checked first, so only someone who knows it learns that the account is waiting or suspended.
+    status = driver.get("status") or "active"
+    if status == "pending":
+        return JSONResponse(status_code=403, content={"detail": "บัญชีรอการอนุมัติจากผู้ดูแล", "code": "account_pending"})
+    if status != "active":
+        note = driver.get("status_note")
+        detail = f"บัญชีถูกระงับ: {note}" if note else "บัญชีถูกระงับ"
+        return JSONResponse(status_code=403, content={"detail": detail, "code": "account_suspended"})
     storage.touch_login(credentials.username)
     role = driver.get("role", "driver")
     vehicle_id = driver.get("vehicle_id")
@@ -492,6 +524,172 @@ async def record_visit(body: VisitReport, request: Request) -> Response:
 @app.get("/api/admin/visits")
 async def admin_visits(_admin: str = Depends(require_admin)) -> dict[str, Any]:
     return await asyncio.to_thread(storage.visit_summary, thai_day(datetime.now(timezone.utc)))
+
+
+@app.get("/api/admin/log")
+async def admin_log(limit: int = 20, _admin: str = Depends(require_admin)) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(storage.list_admin_log, min(max(limit, 1), 50))
+
+
+NOT_A_DRIVER = "ไม่พบบัญชีคนขับ"
+
+
+def write_admin_log(admin_id: str, action: str, target: str, detail: dict[str, Any] | None = None) -> None:
+    """Record an admin action; a failure is logged and never fails the action itself."""
+    try:
+        storage.append_admin_log(admin_id, action, target, detail)
+    except Exception:
+        logger.warning("Could not write the admin log entry %s for %s", action, target, exc_info=True)
+
+
+def load_driver_account(account_id: str) -> dict[str, Any]:
+    account = storage.get_account(account_id)
+    if account is None or account.get("role") != "driver":
+        raise HTTPException(status_code=404, detail=NOT_A_DRIVER)
+    return account
+
+
+def require_status(action: str, account: dict[str, Any]) -> None:
+    required, _ = admin_accounts.TRANSITIONS[action]
+    if account["status"] != required:
+        raise HTTPException(status_code=409, detail=admin_accounts.conflict_message(account["status"]))
+
+
+def driver_view(account_id: str) -> dict[str, Any]:
+    """The account as the admin list shows it (never the PIN hash)."""
+    item = next((item for item in storage.list_driver_accounts() if item["id"] == account_id), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail=NOT_A_DRIVER)
+    return item
+
+
+def stop_running_vehicle(vehicle_id: str | None) -> dict[str, Any] | None:
+    """Take a running vehicle offline and close its trips; returns the vehicle when it was running."""
+    if not vehicle_id:
+        return None
+    vehicle = storage.get_vehicle(vehicle_id)
+    if vehicle is None or vehicle["status"] != "running":
+        return None
+    storage.set_vehicle_status(vehicle_id, "offline")
+    storage.stop_vehicle_trips(vehicle_id)
+    vehicle["status"] = "offline"
+    vehicle["status_changed_at"] = now()
+    return vehicle
+
+
+async def announce_offline(vehicle: dict[str, Any] | None) -> None:
+    if vehicle is not None:
+        await manager.broadcast({"type": "vehicle.status_updated", "vehicle": public_vehicle(vehicle)})
+
+
+@app.get("/api/admin/drivers")
+async def admin_list_drivers(
+    status: Literal["pending", "active", "inactive"] | None = None,
+    _admin: str = Depends(require_admin),
+) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(storage.list_driver_accounts, status)
+
+
+def change_status(admin_id: str, account_id: str, action: str, note: str | None = None) -> dict[str, Any] | None:
+    """Move a driver account to the status `action` leads to; returns a vehicle taken offline, if any."""
+    account = load_driver_account(account_id)
+    require_status(action, account)
+    required, new_status = admin_accounts.TRANSITIONS[action]
+    # The guard makes the change atomic: of two simultaneous identical requests only one succeeds.
+    if not storage.set_account_status(account_id, new_status, note, expected=required):
+        current = storage.get_account(account_id)
+        if current is None:
+            raise HTTPException(status_code=404, detail=NOT_A_DRIVER)
+        raise HTTPException(status_code=409, detail=admin_accounts.conflict_message(current["status"]))
+    # Drop the cached answer first, so a ping arriving while the vehicle is stopped is refused.
+    invalidate_account(account_id)
+    stopped = stop_running_vehicle(account["vehicle_id"]) if new_status == "inactive" else None
+    detail = {"reason": note} if action == "suspend" else None
+    write_admin_log(admin_id, f"driver.{action}", account["username"], detail)
+    return stopped
+
+
+@app.post("/api/admin/drivers/{account_id}/approve")
+async def admin_approve_driver(account_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    await asyncio.to_thread(change_status, admin_id, account_id, "approve")
+    return await asyncio.to_thread(driver_view, account_id)
+
+
+@app.post("/api/admin/drivers/{account_id}/reactivate")
+async def admin_reactivate_driver(account_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    await asyncio.to_thread(change_status, admin_id, account_id, "reactivate")
+    return await asyncio.to_thread(driver_view, account_id)
+
+
+@app.post("/api/admin/drivers/{account_id}/suspend")
+async def admin_suspend_driver(account_id: str, body: SuspendRequest, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    stopped = await asyncio.to_thread(change_status, admin_id, account_id, "suspend", body.reason)
+    await announce_offline(stopped)  # before building the view, which can fail if the account vanished meanwhile
+    return await asyncio.to_thread(driver_view, account_id)
+
+
+def reject_driver(admin_id: str, account_id: str) -> dict[str, Any]:
+    account = load_driver_account(account_id)
+    require_status("reject", account)
+    try:
+        result = storage.reject_pending_account(account_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=NOT_A_DRIVER) from error
+    except StorageConflict as conflict:
+        current = storage.get_account(account_id)
+        status = current["status"] if current else account["status"]
+        raise HTTPException(status_code=409, detail=admin_accounts.conflict_message(status)) from conflict
+    invalidate_account(account_id)
+    write_admin_log(admin_id, "driver.reject", result["username"], {
+        "vehicle_id": result["vehicle_id"], "vehicle_deleted": result["vehicle_deleted"],
+    })
+    return result
+
+
+@app.post("/api/admin/drivers/{account_id}/reject")
+async def admin_reject_driver(account_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    return await asyncio.to_thread(reject_driver, admin_id, account_id)
+
+
+def change_vehicle(admin_id: str, account_id: str, vehicle_id: str) -> dict[str, Any] | None:
+    account = load_driver_account(account_id)
+    if account["status"] not in admin_accounts.VEHICLE_CHANGE_STATUSES:
+        raise HTTPException(status_code=409, detail=admin_accounts.conflict_message(account["status"]))
+    previous = account["vehicle_id"]
+    try:
+        new_id = storage.assign_vehicle(account_id, vehicle_id)
+    except StorageConflict as conflict:
+        raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว") from conflict
+    except LookupError as error:
+        # The account was verified above, so what is missing now is the vehicle.
+        raise HTTPException(status_code=404, detail="ไม่พบรถ") from error
+    if new_id == previous:
+        return None  # nothing changed: no cache drop, no log row
+    invalidate_account(account_id)  # before stopping the old vehicle, so a late ping is refused
+    stopped = stop_running_vehicle(previous)
+    write_admin_log(admin_id, "driver.vehicle", account["username"], {"from": previous, "to": new_id})
+    return stopped
+
+
+@app.post("/api/admin/drivers/{account_id}/vehicle")
+async def admin_change_driver_vehicle(account_id: str, body: VehicleAssign, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    stopped = await asyncio.to_thread(change_vehicle, admin_id, account_id, body.vehicle_id)
+    await announce_offline(stopped)
+    return await asyncio.to_thread(driver_view, account_id)
+
+
+def reset_pin(admin_id: str, account_id: str, pin: str) -> dict[str, Any]:
+    account = load_driver_account(account_id)
+    pin_hash = bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode()
+    storage.set_account_pin_hash(account["username"], pin_hash, role="driver")
+    invalidate_account(account_id)
+    write_admin_log(admin_id, "driver.pin", account["username"])
+    return driver_view(account_id)
+
+
+@app.post("/api/admin/drivers/{account_id}/pin")
+async def admin_reset_driver_pin(account_id: str, body: PinReset, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    return await asyncio.to_thread(reset_pin, admin_id, account_id, body.pin)
 
 
 @app.get("/api/reports")

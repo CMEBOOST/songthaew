@@ -134,7 +134,7 @@ def test_unknown_vehicle_is_404_without_listing_everything(setup):
     counts = counting(client)
     headers = bearer(DRIVER_ID, "M-99")
     # the token names a vehicle the account does not have, so it is refused before any lookup of the vehicle
-    assert api.post("/api/vehicles/M-99/location", json={"latitude": 15.1, "longitude": 104.9}, headers=headers).status_code == 403
+    assert api.post("/api/vehicles/M-99/location", json={"latitude": 15.1, "longitude": 104.9}, headers=headers).status_code == 401
     assert counts[("vehicles", "select")] <= 1
 
 

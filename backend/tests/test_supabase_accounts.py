@@ -85,6 +85,8 @@ def test_register_username_differs_only_by_case_conflicts(sb, supabase_storage):
 def test_underscore_in_username_is_not_a_wildcard(sb, supabase_storage):
     assert register(sb, "a_b", "Z-01").status_code == 200
     assert register(sb, "axb", "Z-02").status_code == 200
+    for row in supabase_storage.client.tables["accounts"]:
+        row["status"] = "active"  # approved
     assert login(sb, "a_b", "1234").status_code == 200
     assert supabase_storage.find_driver("axb")["username"] == "axb"
     assert supabase_storage.find_driver("a%") is None
@@ -163,7 +165,8 @@ def seed_driver(storage, status="active", pin="1234"):
 
 def test_inactive_account_cannot_log_in(sb, supabase_storage):
     seed_driver(supabase_storage, status="inactive")
-    assert login(sb, "driver", "1234").status_code == 401
+    assert login(sb, "driver", "1234").status_code == 403
+    assert login(sb, "driver", "9999").status_code == 401
 
 
 def test_inactive_json_account_cannot_log_in(client):
@@ -172,7 +175,8 @@ def test_inactive_json_account_cannot_log_in(client):
         if item["username"] == "driver":
             item["status"] = "inactive"
     main.storage._write_json(data)
-    assert login(client, "driver", "1234").status_code == 401
+    assert login(client, "driver", "1234").status_code == 403
+    assert login(client, "driver", "9999").status_code == 401
     assert login(client, "admin", "9999").status_code == 200
 
 
@@ -347,9 +351,9 @@ def test_set_account_pin_hash_with_role_skips_other_roles(supabase_storage):
     assert supabase_storage.client.tables["accounts"][0]["pin_hash"] == "old"
 
 
-def test_inactive_logins_are_recorded_as_failures(sb, supabase_storage):
+def test_inactive_wrong_pin_logins_are_recorded_as_failures(sb, supabase_storage):
     seed_driver(supabase_storage, status="inactive")
-    statuses = [login(sb, "driver", "1234").status_code for _ in range(6)]
+    statuses = [login(sb, "driver", "9999").status_code for _ in range(6)]
     assert statuses == [401] * 5 + [429]
 
 
@@ -360,3 +364,33 @@ def test_login_with_nul_username_is_401_not_500(sb):
 def test_registration_rejects_control_characters_in_vehicle_id(sb):
     assert register(sb, vehicle_id="Z\x00-01").status_code == 422
     assert register(sb, username="okdriver", vehicle_id="7-02").status_code == 200
+
+
+def test_find_driver_reads_status_note_only_for_inactive_accounts_and_survives_a_missing_column(tmp_path):
+    client = make_client()
+    storage = Storage(tmp_path / "unused.json", client=client)
+    real_table = client.table
+    selects = []
+
+    def table(name):
+        query = real_table(name)
+        original = query.select
+
+        def select(columns="*"):
+            selects.append((name, columns))
+            if "status_note" in columns:
+                raise RuntimeError("column accounts.status_note does not exist")
+            return original(columns)
+
+        query.select = select
+        return query
+
+    client.table = table
+    client.tables["accounts"].append({"id": "00000000-0000-4000-8000-0000000000a1", "username": "admin",
+                                      "pin_hash": "h", "role": "admin", "status": "active"})
+    client.tables["accounts"].append({"id": "00000000-0000-4000-8000-0000000000b1", "username": "sleepy",
+                                      "pin_hash": "h", "role": "driver", "status": "inactive"})
+    assert storage.find_driver("admin")["status"] == "active"
+    assert not any("status_note" in columns for _, columns in selects)
+    found = storage.find_driver("sleepy")
+    assert found["status"] == "inactive" and found["status_note"] is None

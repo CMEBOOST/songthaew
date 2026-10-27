@@ -39,6 +39,11 @@ def clear_account_cache() -> None:
     _account_cache.clear()
 
 
+def invalidate_account(account_id: str) -> None:
+    """Forget the cached state of one account so its next request re-reads the database."""
+    _account_cache.pop(str(account_id), None)
+
+
 def _check_account(claims: dict) -> None:
     if _account_lookup is None:
         return
@@ -62,7 +67,7 @@ def _check_account(claims: dict) -> None:
     if state.get("role") != claims.get("role", "driver"):
         raise HTTPException(status_code=401, detail="Access token is out of date, sign in again", headers=unauthorized)
     if claims.get("role", "driver") == "driver" and state.get("vehicle_id") != claims.get("vid"):
-        raise HTTPException(status_code=403, detail="This token cannot control that vehicle")
+        raise HTTPException(status_code=401, detail="Access token is out of date, sign in again", headers=unauthorized)
 
 
 def create_access_token(driver_id: str, vehicle_id: str | None = None, role: str = "driver") -> str:

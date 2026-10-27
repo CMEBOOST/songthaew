@@ -138,6 +138,8 @@ class FakeQuery:
         if self.name in ID_TABLES and not new.get("id"):
             new["id"] = str(uuid.uuid4())
         new.setdefault("created_at", datetime.now(timezone.utc).isoformat())
+        if self.name == "accounts":
+            new.setdefault("role", "driver")  # the column default; status deliberately has none so callers must send it
         return new
 
     def execute(self) -> FakeResult:

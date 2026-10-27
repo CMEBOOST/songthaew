@@ -8,6 +8,9 @@
    cleanup of old GPS history and closed reports; it only creates indexes and is safe to re-run).
 5. Paste and run `003_daily_visitors.sql` after 001/002 (needed for the admin "ผู้เข้าชม" tab;
    counting fails quietly without it). It only adds a table and two functions and is safe to re-run.
+6. Paste and run `004_admin_panel.sql` after 001-003 (needed for the admin panel: the `pending` account
+   status, the suspension note, the `created_vehicle` flag and the `admin_log` table). It only alters
+   `accounts` and adds a table, keeps every existing account `active`, and is safe to re-run.
 
 **Warning:** `001_schema.sql` drops the existing tables (`routes`, `vehicles`,
 `drivers`, `trips`, `vehicle_locations` and the new ones) before recreating

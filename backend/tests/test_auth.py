@@ -41,6 +41,9 @@ def test_valid_token_updates_location(client, token):
 def test_vehicle_id_with_space(client):
     registration = {"username": "qa_space", "pin": "1234", "vehicle_id": "QA 01", "route_id": "M"}
     assert client.post("/api/auth/driver/register", json=registration).status_code == 200
+    data = main.storage._read_json()
+    next(item for item in data["drivers"] if item["username"] == "qa_space")["status"] = "active"  # approved by an admin
+    main.storage._write_json(data)
     login = client.post("/api/auth/driver", json={"username": "qa_space", "pin": "1234"})
     assert login.status_code == 200
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}

@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTransitData } from '../hooks/useTransitData'
 import { useLogout } from '../hooks/useLogout'
-import { SimplePage } from '../components/SimplePage'
 import { ReportsPanel } from '../components/ReportsPanel'
-import { VisitsPanel } from '../components/VisitsPanel'
+import { AdminShell } from '../components/admin/AdminShell'
+import { DriversPanel } from '../components/admin/DriversPanel'
+import { OverviewPanel } from '../components/admin/OverviewPanel'
+import { RoutesList, VehiclesList } from '../components/admin/ReadOnlyLists'
 import { loadSession } from '../lib/session'
 import { closeReport, fetchReports, ReportError, type Report } from '../lib/reports'
+import { AdminError, fetchDrivers, type DriverAccount } from '../lib/adminDrivers'
+import type { AdminPageKey } from '../lib/adminOverview'
 
 const EXPIRED = 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'
 
 export default function AdminPage() {
   const { routes, vehicles, error } = useTransitData()
   const logout = useLogout()
-  const [tab, setTab] = useState<'vehicles' | 'reports' | 'visits'>('vehicles')
+  const [page, setPage] = useState<AdminPageKey>('home')
   const [reports, setReports] = useState<Report[]>([])
   const [reportError, setReportError] = useState('')
+  const [drivers, setDrivers] = useState<DriverAccount[]>([])
+  const [pendingCount, setPendingCount] = useState(0)
   const mounted = useRef(true)
   const newCount = reports.filter(report => report.status === 'new').length
 
@@ -40,7 +46,23 @@ export default function AdminPage() {
     return () => { mounted.current = false; window.clearInterval(timer) }
   }, [handleError])
 
-  const handleVisitsUnauthorized = useCallback(() => { if (mounted.current) logout(EXPIRED) }, [logout])
+  const refreshDrivers = useCallback(() => {
+    const token = loadSession()?.token
+    if (!token) return
+    fetchDrivers(token).then(list => {
+      if (!mounted.current) return
+      setDrivers(list)
+      setPendingCount(list.filter(item => item.status === 'pending').length)
+    }).catch(err => {
+      if (mounted.current && err instanceof AdminError && err.status === 401) logout(EXPIRED)
+    })
+  }, [logout])
+
+  useEffect(() => {
+    refreshDrivers()
+    const timer = window.setInterval(refreshDrivers, 30000)
+    return () => window.clearInterval(timer)
+  }, [refreshDrivers])
 
   const handleClose = useCallback(async (id: string) => {
     const token = loadSession()?.token
@@ -55,5 +77,14 @@ export default function AdminPage() {
     }
   }, [handleError])
 
-  return <SimplePage title="หลังบ้านระบบขนส่ง" subtitle="ตรวจสอบสายรถและสถานะรถจาก Backend"><section className="admin-stats stats-row"><div><strong>{routes.length}</strong><span>สายรถ</span></div><div><strong>{vehicles.length}</strong><span>รถทั้งหมด</span></div><div><strong>{vehicles.filter(vehicle => vehicle.status === 'running').length}</strong><span>กำลังวิ่ง</span></div><div className={newCount > 0 ? 'admin-stat-alert' : undefined}><strong>{newCount}</strong><span>เรื่องใหม่รอตรวจ</span></div></section><section className="admin-panel panel"><div className="tabs admin-tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'vehicles'} className={`tab${tab === 'vehicles' ? ' active' : ''}`} onClick={() => setTab('vehicles')}>สถานะรถ</button><button type="button" role="tab" aria-selected={tab === 'reports'} className={`tab${tab === 'reports' ? ' active' : ''}`} onClick={() => setTab('reports')}>เรื่องที่ผู้ใช้แจ้ง{newCount > 0 && <span className="admin-tab-count">{newCount}</span>}</button><button type="button" role="tab" aria-selected={tab === 'visits'} className={`tab${tab === 'visits' ? ' active' : ''}`} onClick={() => setTab('visits')}>ผู้เข้าชม</button></div>{tab === 'vehicles' ? <><div className="panel-heading"><div><p className="eyebrow">LIVE MONITOR</p><h2>สถานะรถ</h2></div><span className={`status-badge ${error ? 'status-error' : 'status-running'}`}>{error ? 'ขัดข้อง' : 'เชื่อมต่อแล้ว'}</span></div>{error && <p className="error">{error}</p>}<div className="vehicle-list">{vehicles.map(vehicle => { const state = vehicle.connection_state || 'demo'; const label = state === 'online' ? 'ออนไลน์' : state === 'stale' ? 'สัญญาณล่าสุด' : state === 'stopped' ? 'หยุดเดินรถ' : vehicle.status === 'offline' ? 'ออฟไลน์' : 'จำลอง'; return <div className="vehicle-row" key={vehicle.id}><div><b>{vehicle.id}</b><small>{routes.find(route => route.id === vehicle.route_id)?.name || 'ไม่ทราบสาย'}</small></div><span className={`status-badge status-${state}`}>{label}</span><span className="direction-label">{vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'}</span></div> })}</div></> : tab === 'visits' ? <VisitsPanel token={loadSession()?.token ?? ''} onUnauthorized={handleVisitsUnauthorized} /> : <>{reportError && <p className="error">{reportError}</p>}<ReportsPanel reports={reports} routes={routes} onClose={handleClose} /></>}</section></SimplePage>
+  const live = <section className="ad-card"><div className="panel-heading"><div><p className="eyebrow">LIVE MONITOR</p><h2 className="ad-title">สถานะรถ</h2></div><span className={`status-badge ${error ? 'status-error' : 'status-running'}`}>{error ? 'ขัดข้อง' : 'เชื่อมต่อแล้ว'}</span></div>{error && <p className="error">{error}</p>}<div className="vehicle-list">{vehicles.map(vehicle => { const state = vehicle.connection_state || 'demo'; const label = state === 'online' ? 'ออนไลน์' : state === 'stale' ? 'สัญญาณล่าสุด' : state === 'stopped' ? 'หยุดเดินรถ' : vehicle.status === 'offline' ? 'ออฟไลน์' : 'จำลอง'; return <div className="vehicle-row" key={vehicle.id}><div><b>{vehicle.id}</b><small>{routes.find(route => route.id === vehicle.route_id)?.name || 'ไม่ทราบสาย'}</small></div><span className={`status-badge status-${state}`}>{label}</span><span className="direction-label">{vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'}</span></div> })}</div></section>
+
+  return <AdminShell page={page} onNavigate={setPage} badges={{ drivers: pendingCount, reports: newCount }} onLogout={() => logout()}>
+    {page === 'home' && <OverviewPanel token={loadSession()?.token ?? ''} vehicles={vehicles} routes={routes} drivers={drivers} pendingCount={pendingCount} newReportCount={newCount} onNavigate={next => setPage(next)} onUnauthorized={() => logout(EXPIRED)} />}
+    {page === 'live' && live}
+    {page === 'drivers' && <DriversPanel token={loadSession()?.token ?? ''} vehicles={vehicles} onUnauthorized={() => logout(EXPIRED)} onChanged={refreshDrivers} />}
+    {page === 'vehicles' && <VehiclesList vehicles={vehicles} routes={routes} drivers={drivers} />}
+    {page === 'routes' && <RoutesList routes={routes} vehicles={vehicles} />}
+    {page === 'reports' && <section className="ad-card"><h2 className="ad-title">เรื่องที่ผู้ใช้แจ้ง</h2>{reportError && <p className="error">{reportError}</p>}<ReportsPanel reports={reports} routes={routes} onClose={handleClose} /></section>}
+  </AdminShell>
 }
