@@ -1,10 +1,16 @@
-import { useEffect, useRef } from 'react'
-import { Polyline, useMap } from 'react-leaflet'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Polyline, useMap, useMapEvents } from 'react-leaflet'
+import { routeLineWeight } from '../lib/routeStyle'
 import type { Point, RouteData } from '../types'
 
 export function RouteGeometry({ route, inbound = false, points }: { route: RouteData; inbound?: boolean; points: Point[] }) {
+  const map = useMap()
+  const [zoom, setZoom] = useState(() => map.getZoom())
+  const handlers = useMemo(() => ({ zoomend: () => setZoom(map.getZoom()) }), [map])
+  useMapEvents(handlers)
   if (points.length < 2) return null
-  return <Polyline positions={points} pathOptions={{ color: route.color, weight: inbound ? 3 : 5, opacity: inbound ? .65 : .95, dashArray: inbound ? '2 9' : undefined }} />
+  const weight = routeLineWeight(zoom, inbound)
+  return <Polyline positions={points} pathOptions={{ color: route.color, weight, opacity: inbound ? .65 : .95, dashArray: inbound ? `2 ${Math.round(weight * 3)}` : undefined }} />
 }
 
 export function MapViewport({ points, userPosition, zoomIn, zoomOut }: { points: Point[]; userPosition: Point | null; zoomIn: number; zoomOut: number }) {
