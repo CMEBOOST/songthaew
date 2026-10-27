@@ -752,8 +752,18 @@ async def admin_list_vehicles(
     return shown
 
 
-def switch_vehicle(admin_id: str, vehicle_id: str, disable: bool) -> dict[str, Any] | None:
-    """Disable or enable a vehicle; returns the vehicle when a running one was taken offline."""
+def vehicle_driver_name(vehicle_id: str) -> str | None:
+    """The username linked to the vehicle; a failed lookup is logged and never fails the action."""
+    try:
+        item = next((item for item in storage.list_vehicles_with_drivers() if item["id"] == vehicle_id), None)
+    except Exception:
+        logger.warning("Could not look up the driver of vehicle %s for the admin log", vehicle_id, exc_info=True)
+        return None
+    return item["driver"]["username"] if item and item.get("driver") else None
+
+
+def switch_vehicle(admin_id: str, vehicle_id: str, disable: bool) -> tuple[dict[str, Any] | None, Any]:
+    """Disable or enable a vehicle; returns the vehicle taken offline (if it was running) and the log writer to call afterwards."""
     try:
         # The guard makes the change atomic: of two simultaneous identical requests only one succeeds.
         changed = storage.set_vehicle_disabled(vehicle_id, disable, expected=not disable)
@@ -767,24 +777,23 @@ def switch_vehicle(admin_id: str, vehicle_id: str, disable: bool) -> dict[str, A
             status_code=409,
             detail=f"รถนี้อยู่ในสถานะ {vehicle_state_label(bool(current['disabled']))} ทำรายการนี้ไม่ได้",
         )
-    item = next((item for item in storage.list_vehicles_with_drivers() if item["id"] == vehicle_id), None)
-    driver = item["driver"]["username"] if item and item.get("driver") else None
     if disable:
-        was_running = bool(item) and item["status"] == "running"
-        stopped = stop_running_vehicle(vehicle_id) if was_running else None
-        write_admin_log(admin_id, "vehicle.disable", vehicle_id, {"driver": driver, "was_running": was_running})
-        return stopped
+        stopped = stop_running_vehicle(vehicle_id)  # checks the status itself
+        return stopped, lambda: write_admin_log(
+            admin_id, "vehicle.disable", vehicle_id, {"driver": vehicle_driver_name(vehicle_id), "was_running": stopped is not None},
+        )
     # A late GPS ping may have set the vehicle running while it was disabled: start from a clean offline state.
     storage.set_vehicle_status(vehicle_id, "offline")
     storage.stop_vehicle_trips(vehicle_id)
-    write_admin_log(admin_id, "vehicle.enable", vehicle_id, {"driver": driver})
-    return None
+    write_admin_log(admin_id, "vehicle.enable", vehicle_id, {"driver": vehicle_driver_name(vehicle_id)})
+    return None, lambda: None
 
 
 @app.post("/api/admin/vehicles/{vehicle_id}/disable")
 async def admin_disable_vehicle(vehicle_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
-    stopped = await asyncio.to_thread(switch_vehicle, admin_id, vehicle_id, True)
-    await announce_offline(stopped)  # before building the view, which can fail if the vehicle vanished meanwhile
+    stopped, finish = await asyncio.to_thread(switch_vehicle, admin_id, vehicle_id, True)
+    await announce_offline(stopped)
+    await asyncio.to_thread(finish)  # before building the view, which can fail if the vehicle vanished meanwhile
     return await asyncio.to_thread(vehicle_view, vehicle_id)
 
 

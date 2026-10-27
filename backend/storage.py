@@ -780,7 +780,8 @@ class Storage:
                 {"disabled": disabled, "disabled_at": disabled_at}
             ).eq("id", vehicle_id).eq("disabled", expected).execute()
         except Exception as error:
-            if getattr(error, "code", None) == "42703" or "disabled" in str(error):
+            text = str(error)
+            if getattr(error, "code", None) == "42703" or ("disabled" in text and "column" in text):
                 raise RuntimeError("The vehicles.disabled column is missing; run migration 005_vehicle_disable.sql") from error
             raise
         return bool(changed.data)

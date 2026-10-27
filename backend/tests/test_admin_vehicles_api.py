@@ -197,13 +197,49 @@ def test_broadcast_goes_out_even_if_building_the_response_fails(api, admin, free
     assert len(broadcasts) == 1 and broadcasts[0]["vehicle"]["status"] == "offline"
 
 
-def test_missing_column_gives_a_clear_error_for_disable(api, admin, free_vehicle):
+@pytest.mark.parametrize("action", ["disable", "enable"])
+def test_missing_column_gives_a_clear_error(api, admin, free_vehicle, action):
     if main.storage.client is None:
         pytest.skip("the JSON file has no schema")
     for row in main.storage.client.tables["vehicles"]:
         row.pop("disabled", None)
         row.pop("disabled_at", None)
-    response = vact(api, admin, free_vehicle, "disable")
+    response = vact(api, admin, free_vehicle, action)
     assert response.status_code == 503
     assert "migration 005" in response.json()["detail"]
     assert log_rows() == []
+
+
+def test_an_unrelated_error_mentioning_disabled_is_not_the_migration_message(api, free_vehicle, monkeypatch):
+    if main.storage.client is None:
+        pytest.skip("the JSON file has no schema")
+    from fake_supabase import FakeQuery
+
+    def refuse(self, values):
+        raise ValueError("vehicle disabled by policy")
+
+    monkeypatch.setattr(FakeQuery, "update", refuse)
+    with pytest.raises(ValueError):
+        main.storage.set_vehicle_disabled(free_vehicle, True, expected=False)
+
+
+def test_a_failing_driver_lookup_loses_nothing(api, admin, free_vehicle, broadcasts, monkeypatch, caplog):
+    start_running(free_vehicle)
+    real = main.storage.list_vehicles_with_drivers
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:  # the lookup for the log; the response view reads again afterwards
+            raise RuntimeError("lookup down")
+        return real()
+
+    monkeypatch.setattr(main.storage, "list_vehicles_with_drivers", flaky)
+    with caplog.at_level("WARNING"):
+        response = vact(api, admin, free_vehicle, "disable")
+    assert response.status_code == 200 and response.json()["disabled"] is True
+    assert status_of(free_vehicle) == "offline" and running_trips(free_vehicle) == []
+    assert len(broadcasts) == 1
+    rows = log_rows()
+    assert len(rows) == 1 and rows[0]["detail"] == {"driver": None, "was_running": True}
+    assert any("driver" in record.getMessage().lower() for record in caplog.records)
