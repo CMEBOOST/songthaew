@@ -174,3 +174,10 @@ nav button:hover { color: #3366ed; background: #fff; }
 @media (max-width: 760px) { .topbar .report-button { width: 44px; min-width: 44px; padding: 0; } }
 .topbar .connection { box-sizing: border-box; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; font-size: 13px; font-weight: 500; line-height: 1; }
 .topbar .live-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.map-overlay.bottom-left { bottom: 16px; left: 12px; }
+.lm-toggle { box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; height: 44px; min-height: 44px; padding: 0 16px; border: 1px solid #d9e0eb; border-radius: 999px; background: #fff; color: #5b6478; font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; box-shadow: 0 2px 8px #26354d22; }
+.lm-toggle .lm-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; background: #c4c9d4; box-shadow: 0 0 0 1px #c4c9d4; flex: none; }
+.lm-toggle.active { background: #f1ebff; border-color: #c9b6fb; color: #5b21b6; }
+.lm-toggle.active .lm-dot { background: #8b5cf6; box-shadow: 0 0 0 1px #8b5cf6; }
+.lm-label.leaflet-tooltip { max-width: 140px; padding: 2px 6px; border: 0; border-radius: 6px; background: #ffffffd9; color: #1f2937; font-size: 11px; line-height: 1.25; font-weight: 600; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-overflow: ellipsis; overflow-wrap: anywhere; box-shadow: 0 1px 3px #26354d33; pointer-events: none; }
+.lm-label.leaflet-tooltip-right::before { display: none; }

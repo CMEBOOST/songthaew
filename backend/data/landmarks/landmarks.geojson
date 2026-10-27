@@ -1,0 +1,174 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "เซ็นทรัลอุบล",
+        "visibility": true,
+        "priority": 1
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8232698,
+          15.2402604
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "โรงเรียนเบ็ญจะมะมหาราช"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8386554,
+          15.2393397
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "สุนีย์ทาวเวอร์"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8480959,
+          15.2564773
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "โรงพยาบาลสรรพสิทธิประสงค์"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8654804,
+          15.2365261
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "ทุ่งศรีเมือง"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8573208,
+          15.2298354
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "ท่าอากาศยานนานาชาติอุบลราชธานี"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8690417,
+          15.2522403
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "ทุ่งคำน้ำแซบ"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8608638,
+          15.1997125
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "สถานีรถไฟอุบล"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8585535,
+          15.2006242
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "ตลาดเจริญศรี"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8726634,
+          15.1722057
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "มหาวิทยาลัยอุบลราชธานี"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.902402,
+          15.118324
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "นารีนุกูล"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8479126,
+          15.2414543
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "priority": 1,
+        "name": "สถานีขนส่งผู้โดยสารจังหวัดอุบลราชธานี"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          104.8374137,
+          15.2725462
+        ]
+      }
+    }
+  ]
+}

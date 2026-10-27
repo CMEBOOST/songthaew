@@ -1,0 +1,27 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "ตัวอย่าง: โรงพยาบาล (พิกัดสมมติ ห้ามใช้จริง)",
+        "priority": 1
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [104.85, 15.23]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "ตัวอย่าง: ตลาด (พิกัดสมมติ ห้ามใช้จริง)",
+        "priority": 3
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [104.86, 15.22]
+      }
+    }
+  ]
+}
