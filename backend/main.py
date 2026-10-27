@@ -134,6 +134,7 @@ def configure_supabase_admin(admin_pin: str | None) -> None:
 DEFAULT_LOCATION_RETENTION_DAYS = 30
 DEFAULT_REPORT_RETENTION_DAYS = 90
 DEFAULT_VISIT_RETENTION_DAYS = 180
+DEFAULT_ADMIN_LOG_RETENTION_DAYS = 365
 RETENTION_INTERVAL_SECONDS = 6 * 60 * 60
 
 
@@ -164,6 +165,10 @@ def visit_retention_days() -> int:
     return max(days, 30) if days else 0  # the admin summary looks back 30 days
 
 
+def admin_log_retention_days() -> int:
+    return retention_days("ADMIN_LOG_RETENTION_DAYS", DEFAULT_ADMIN_LOG_RETENTION_DAYS)
+
+
 async def run_retention(now: datetime | None = None) -> dict[str, int]:
     """Delete GPS history and closed reports (with images) older than the configured number of days."""
     now = now or datetime.now(timezone.utc)
@@ -184,10 +189,17 @@ async def run_retention(now: datetime | None = None) -> dict[str, int]:
             result["visits"] = await asyncio.to_thread(storage.purge_old_visits, thai_day(now - timedelta(days=visit_days)))
         except Exception:
             logger.exception("Retention cleanup of visits failed")
+    log_days = admin_log_retention_days()
+    result["admin_log"] = 0
+    if log_days > 0:
+        try:
+            result["admin_log"] = await asyncio.to_thread(storage.purge_old_admin_log, (now - timedelta(days=log_days)).isoformat())
+        except Exception:
+            logger.exception("Retention cleanup of the admin log failed")
     if any(result.values()):
         logger.info(
-            "Retention cleanup removed %d location rows, %d closed reports and %d visit rows",
-            result["locations"], result["reports"], result["visits"],
+            "Retention cleanup removed %d location rows, %d closed reports, %d visit rows and %d admin log rows",
+            result["locations"], result["reports"], result["visits"], result["admin_log"],
         )
     return result
 
@@ -512,6 +524,11 @@ async def record_visit(body: VisitReport, request: Request) -> Response:
 @app.get("/api/admin/visits")
 async def admin_visits(_admin: str = Depends(require_admin)) -> dict[str, Any]:
     return await asyncio.to_thread(storage.visit_summary, thai_day(datetime.now(timezone.utc)))
+
+
+@app.get("/api/admin/log")
+async def admin_log(limit: int = 20, _admin: str = Depends(require_admin)) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(storage.list_admin_log, min(max(limit, 1), 50))
 
 
 NOT_A_DRIVER = "ไม่พบบัญชีคนขับ"

@@ -179,5 +179,5 @@ def test_failing_visit_purge_does_not_stop_the_other_cleanup(client, monkeypatch
     monkeypatch.setattr(main.storage, "purge_closed_reports", lambda before: 3)
     with caplog.at_level(logging.ERROR, logger="uvicorn.error"):
         result = asyncio.run(main.run_retention(now=NOW))
-    assert result == {"locations": 4, "reports": 3, "visits": 0}
+    assert result == {"locations": 4, "reports": 3, "visits": 0, "admin_log": 0}
     assert any(r.levelno == logging.ERROR for r in caplog.records)
