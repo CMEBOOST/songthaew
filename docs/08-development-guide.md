@@ -9,10 +9,14 @@ py -m pip install -r backend\requirements.txt
 py -m uvicorn backend.main:app --reload --port 8001
 ```
 
+ถ้าใช้ virtual environment (`.venv` อยู่ใน `.gitignore`) ให้เรียกผ่าน `.venv\Scripts\python.exe -m ...` แทน `py -m ...` ได้ทุกคำสั่งในคู่มือนี้
+
 ตรวจสอบ:
 
 - API docs: `http://127.0.0.1:8001/docs`
-- Health: `http://127.0.0.1:8001/api/health`
+- Health: `http://127.0.0.1:8001/api/health` (ฟิลด์ `storage` เป็น `json` หรือ `supabase`)
+
+ถ้าไม่มี `backend/.env` Backend ใช้โหมด JSON (บัญชี `driver` / `1234` และ `admin` / `9999`) ตัวแปร environment ทั้งหมด (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET`, `CORS_ORIGINS`, `ADMIN_PIN`, `AUTO_STOP_SECONDS` และ `*_RETENTION_DAYS`) อยู่ในตารางของ [README ที่ root](../README.md) ห้ามเปิดหรือ commit `backend/.env` ที่มีค่าจริง
 
 ## เริ่ม React
 
@@ -22,12 +26,25 @@ npm install
 npm run dev
 ```
 
+คำสั่งอื่นใน `frontend/package.json`: `npm run build` (`tsc -b && vite build`), `npm run lint` (oxlint), `npm test` (vitest), `npm run preview` และ `npm run dev:lan`
+
 หน้าเว็บ:
 
 - Passenger: `http://127.0.0.1:5173/`
 - Login: `http://127.0.0.1:5173/login`
 - Driver: `http://127.0.0.1:5173/driver` (ต้องล็อกอินก่อน)
-- Admin: `http://127.0.0.1:5173/admin` (ต้องล็อกอินด้วยบัญชี admin) เป็น admin panel มีเมนูซ้าย ดูหัวข้อ "Admin panel และการอนุมัติคนขับ"
+- Admin: `http://127.0.0.1:5173/admin` (ต้องล็อกอินด้วยบัญชี admin) เป็น admin panel มีเมนูซ้าย (แถบเมนูล่างบนมือถือ) ดูหัวข้อ "Admin panel และการอนุมัติคนขับ"
+
+### ลองบนมือถือจริง
+
+เบราว์เซอร์อนุญาต Geolocation เฉพาะ origin ที่ปลอดภัย (HTTPS หรือ localhost) จึงเปิดหน้านี้จากมือถือด้วย `http://<IP เครื่อง>:5173` ไม่ได้ ให้ใช้:
+
+```powershell
+Set-Location frontend
+npm run dev:lan
+```
+
+Vite เปิด HTTPS ด้วยใบรับรองที่เซ็นเองบนทุก interface (ต้องกดยอมรับคำเตือนในมือถือ) และ proxy `/api` กับ `/ws` ไปที่ `http://127.0.0.1:8001` Backend จึงไม่ต้องเปิดให้เครือข่ายเข้าถึง (ไฟล์ `frontend/.env.lan` ตั้ง `VITE_API_URL` เป็นค่าว่างเพื่อให้หน้าเว็บเรียก API ที่ origin เดียวกับหน้า)
 
 ## ทดสอบอัตโนมัติ
 
@@ -38,16 +55,20 @@ py -m pip install -r backend\requirements-dev.txt
 py -m pytest -q
 ```
 
-ฝั่ง Frontend ใช้ `vitest` (devDependency) ทดสอบการคำนวณเวลารถมาถึงใน `frontend/src/lib/eta.ts`:
+ฝั่ง Frontend ใช้ `vitest` (devDependency) ทดสอบฟังก์ชันล้วนใน `frontend/src/lib/` (ETA, สไตล์เส้นทาง, จุดสำคัญ, ผลการ login, ฟังก์ชันช่วยของ admin และหน้าคนขับ ฯลฯ) ยังไม่มีเทสต์ระดับ component:
 
 ```powershell
 Set-Location frontend
 npm test
+npm run lint
+npm run build
 ```
 
-`npm test` รัน `vitest run`
+`npm test` รัน `vitest run`, `npm run lint` รัน `oxlint`, `npm run build` รัน `tsc -b && vite build`
 
-ชุดทดสอบ Backend ครอบคลุม login ตาม role, ฟีเจอร์แจ้งปัญหา (รวม 413 ของ body ใหญ่) และ rate limit ส่วนโหมด Supabase ทดสอบด้วย fake client ในหน่วยความจำ (`backend/tests/fake_supabase.py`) ไม่ได้ทดสอบกับ Supabase จริง
+ผลล่าสุด (27 ตุลาคม 2026): backend **599 ผ่าน 3 ข้าม**, frontend **251 เทสต์ใน 17 ไฟล์**, build ผ่าน, lint มี **คำเตือนเดิม 4 ข้อ** (`UserPage.tsx` 1 ข้อ, `DriverPage.tsx` 3 ข้อ) ไม่มีข้อผิดพลาด
+
+ชุดทดสอบ Backend ครอบคลุม login ตาม role และสถานะบัญชี, การอนุมัติคนขับ, ปิดใช้/เปิดใช้รถ, ฟีเจอร์แจ้งปัญหา (รวม 413 ของ body ใหญ่), rate limit, ตัวนับผู้เข้าชม, จุดสำคัญ, retention, auto-stop, จำนวน query ต่อคำขอ และไฟล์ SQL migration ส่วนโหมด Supabase ทดสอบด้วย fake client ในหน่วยความจำ (`backend/tests/fake_supabase.py`) ไม่ได้ทดสอบกับ Supabase จริง
 
 ## การลบข้อมูลเก่าอัตโนมัติ
 
@@ -57,14 +78,16 @@ Backend ลบข้อมูลที่เก่าเกินกำหนด
 - `REPORT_RETENTION_DAYS` (ค่าเริ่มต้น 90) ลบเรื่องแจ้งปัญหาที่ **ปิดแล้ว** และเก่ากว่ากำหนด (นับจากวันที่ปิด) พร้อมรูป เรื่องที่ยังไม่ปิดไม่ถูกลบ
 - `VISIT_RETENTION_DAYS` (ค่าเริ่มต้น 180) ลบข้อมูลผู้เข้าชมรายวัน (`daily_visitors`) ที่เก่ากว่ากำหนด ทำงานทั้งโหมด Supabase และโหมด JSON
 - `ADMIN_LOG_RETENTION_DAYS` (ค่าเริ่มต้น 365) ลบบันทึกการกระทำของ admin (`admin_log`) ที่เก่ากว่ากำหนด ทำงานทั้งโหมด Supabase และโหมด JSON (โหมด JSON เก็บอย่างมาก 1,000 รายการล่าสุดด้วย)
-- ตั้งเป็น `0` เพื่อปิดการลบส่วนนั้น ค่าที่ไม่ใช่ตัวเลขจำนวนเต็มไม่ติดลบจะถูกเมินพร้อม warning และใช้ค่าเริ่มต้น
+- ตั้งเป็น `0` เพื่อปิดการลบส่วนนั้น ค่าที่ไม่ใช่ตัวเลขจำนวนเต็มไม่ติดลบจะถูกเมินพร้อม warning และใช้ค่าเริ่มต้น (`VISIT_RETENTION_DAYS` ถ้าตั้งค่าน้อยกว่า 30 จะใช้ 30 เพราะสรุปผู้เข้าชมย้อนหลัง 30 วัน)
+- `backend/.env.example` ยังไม่มีตัวแปรกลุ่มนี้ เพิ่มเองใน `backend/.env` ได้
 - การลบถาวร กู้คืนไม่ได้ เปลี่ยนค่าให้ยาวขึ้นก่อนถ้าต้องการเก็บไว้ใช้ทำรายงาน
 - โหมด Supabase ควรรัน `backend/migrations/002_retention_indexes.sql` ใน SQL Editor หนึ่งครั้ง (สร้าง index ช่วยให้การลบเร็ว ไม่ลบข้อมูล)
+- ตัวลบรันใน process เดียวของ Backend ถ้ารันหลาย process จะลบซ้ำกัน (ไม่เป็นอันตราย)
 
 ## นับผู้เข้าชม
 
 - หน้าผู้โดยสาร (`/`) ส่ง `POST /api/visits` แบบเงียบ ๆ เบราว์เซอร์หนึ่งตัวนับอย่างมากหนึ่งครั้งต่อ 30 นาที (เก็บเลขสุ่มไว้ใน localStorage คีย์ `songthaew.visitor` และเวลาครั้งล่าสุดใน `songthaew.visit_at`) ผู้ที่ล็อกอินอยู่ (ทีมงาน) และ bot ไม่ถูกนับ
-- ตัวเลขดูได้เฉพาะ admin ในส่วน "ผู้เข้าชม" ของหน้า "ภาพรวม" (ย้ายมาจากแท็บแยกแล้ว) (`GET /api/admin/visits`: วันนี้ / 7 วัน / 30 วัน จำนวนผู้เข้าชมไม่ซ้ำและจำนวนครั้ง พร้อมแท่งกราฟ 14 วัน) **ไม่แสดงอะไรในหน้าผู้ใช้ทั่วไป** และไม่มี API สาธารณะที่คืนตัวเลข
+- ตัวเลขดูได้เฉพาะ admin ในส่วน "ผู้เข้าชม" ของหน้า "ภาพรวม" (`GET /api/admin/visits`: วันนี้ / 7 วัน / 30 วัน จำนวนผู้เข้าชมไม่ซ้ำและจำนวนครั้ง พร้อมแท่งกราฟ 14 วัน) **ไม่แสดงอะไรในหน้าผู้ใช้ทั่วไป** และไม่มี API สาธารณะที่คืนตัวเลข
 - โหมด Supabase ต้องรัน `backend/migrations/003_daily_visitors.sql` ใน SQL Editor หนึ่งครั้ง (สร้างตาราง `daily_visitors` และฟังก์ชัน SQL) ถ้ายังไม่รัน การนับจะล้มเงียบ ๆ และส่วน "ผู้เข้าชม" ขึ้นข้อผิดพลาด ส่วนโหมด JSON ไม่ต้องรัน migration
 - ไม่เก็บ IP, ตำแหน่ง หรือ User-Agent เก็บเฉพาะเลขสุ่มของเบราว์เซอร์ วัน (เวลาไทย) และจำนวนครั้ง
 
@@ -85,7 +108,7 @@ Backend ลบข้อมูลที่เก่าเกินกำหนด
 
 ### หน้า admin (`/admin`)
 
-เมนูซ้าย (บนจอแคบเป็นแถบบน): ภาพรวม, สถานะรถ, คนขับ (ป้ายจำนวนรออนุมัติ), รถ (ปิดใช้/เปิดใช้ได้ ดูหัวข้อ "ปิดใช้และเปิดใช้รถ"), สาย (อ่านอย่างเดียวในเฟส 1), เรื่องที่แจ้ง (ป้ายจำนวนเรื่องใหม่)
+เมนูซ้าย (≤900px ย่อเหลือไอคอน, ≤700px เป็นแถบเมนูล่างที่มี 4 รายการหลัก ภาพรวม/สถานะรถ/คนขับ/เรื่องที่แจ้ง และปุ่ม "เพิ่มเติม" สำหรับรถ สาย หน้าผู้โดยสาร ออกจากระบบ): ภาพรวม, สถานะรถ, คนขับ (ป้ายจำนวนรออนุมัติ), รถ (ปิดใช้/เปิดใช้ได้ ดูหัวข้อ "ปิดใช้และเปิดใช้รถ"), สาย (อ่านอย่างเดียว ยังเพิ่ม/แก้สายไม่ได้), เรื่องที่แจ้ง (ป้ายจำนวนเรื่องใหม่)
 
 - **ภาพรวม:** การ์ดตัวเลข (รถกำลังวิ่ง, ผู้เข้าชมวันนี้, รออนุมัติ, เรื่องใหม่), "ต้องทำตอนนี้" (รถขาดสัญญาณ > รออนุมัติ > เรื่องใหม่ คำนวณในหน้าเว็บ), แผนที่สดย่อ, สถานะรายสาย, ผู้เข้าชม (7/14 วัน) และ "กิจกรรมล่าสุด" จาก `admin_log`
 - **คนขับ:** กรองตามสถานะ เลือกแถวเพื่อดูการ์ดรายละเอียดและปุ่มตามสถานะ: `pending` = อนุมัติ / ปฏิเสธ / เปลี่ยนรถ, `active` = เปลี่ยนรถ / ตั้ง PIN ใหม่ / ระงับ, `inactive` = เปิดใช้อีกครั้ง
@@ -95,10 +118,7 @@ Backend ลบข้อมูลที่เก่าเกินกำหนด
 
 ### Endpoint (ต้องเป็น admin)
 
-- `GET /api/admin/drivers?status=pending|active|inactive`
-- `POST /api/admin/drivers/{id}/approve`, `/reject`, `/suspend` (body `{reason}`), `/reactivate`, `/vehicle` (body `{vehicle_id}`), `/pin` (body `{pin}`)
-- `GET /api/admin/log?limit=` (ล่าสุดก่อน สูงสุด 50)
-- `GET /api/admin/vehicles?state=all|active|disabled` (ค่าอื่น 422), `POST /api/admin/vehicles/{id}/disable`, `/enable` (ดูหัวข้อ "ปิดใช้และเปิดใช้รถ")
+ตาราง endpoint ทั้งหมดอยู่ใน [สถาปัตยกรรม](./02-architecture.md#endpoint) (`/api/admin/drivers`, `/api/admin/vehicles`, `/api/admin/visits`, `/api/admin/log`) ค่า `state` ของรายการรถที่ไม่ใช่ `all|active|disabled` ตอบ 422
 
 ### Migration ที่ต้องรันก่อนใช้บน Supabase
 
@@ -123,12 +143,7 @@ Backend ลบข้อมูลที่เก่าเกินกำหนด
 
 **ลำดับ:** `disable` ได้เฉพาะรถที่ใช้งานอยู่ `enable` ได้เฉพาะรถที่ปิดอยู่ ผิดลำดับหรือซ้ำ (รวมสองคำขอพร้อมกัน) ตอบ 409 "รถนี้อยู่ในสถานะ <ใช้งานอยู่|ปิดใช้> ทำรายการนี้ไม่ได้" ไม่เขียน log ซ้ำ ไม่พบรถ 404 "ไม่พบรถ" ไม่ต้องล้างแคชใดๆ เพราะรถไม่มีแคช ผลมีทันทีในคำขอถัดไป
 
-**Endpoint ใหม่:**
-
-- `GET /api/admin/vehicles?state=all|active|disabled` (admin) คืน `{id, route_id, direction, status, connection_state, last_updated, disabled, disabled_at, driver: {id, username, status} | null}` เห็นรถที่ปิดใช้ด้วยและ `driver` คือบัญชีที่ผูกกับรถในสถานะใดก็ได้
-- `POST /api/admin/vehicles/{id}/disable` และ `/enable` (admin) คืนรถในรูปทรงเดียวกัน
-- `GET /api/vehicles/{id}/self` (token ของคนขับรถคันนั้น)
-- รหัสตอบกลับ `vehicle_disabled` (409) จาก `/location` และ `/status`
+**รูปทรงข้อมูล:** `GET /api/admin/vehicles` คืน `{id, route_id, direction, status, connection_state, last_updated, disabled, disabled_at, driver: {id, username, status} | null}` เห็นรถที่ปิดใช้ด้วยและ `driver` คือบัญชีที่ผูกกับรถในสถานะใดก็ได้ ส่วน `/disable` และ `/enable` คืนรถในรูปทรงเดียวกัน
 
 **บันทึกกิจกรรม:** action `vehicle.disable` (`target` = รหัสรถ, `detail` = `{"driver": <ชื่อผู้ใช้หรือ null>, "was_running": bool}`) และ `vehicle.enable` ใน `admin_log` แสดงใน "กิจกรรมล่าสุด" ของหน้าภาพรวมเป็น "admin ปิดใช้รถ M-02" / "admin เปิดใช้รถ M-02 อีกครั้ง" (`describeActivity` ใน `frontend/src/lib/adminDrivers.ts`) ถ้าเขียน log ไม่ได้ การปิด/เปิดใช้ยังสำเร็จและมี warning ใน log
 
@@ -147,10 +162,18 @@ Backend ลบข้อมูลที่เก่าเกินกำหนด
 - หน้าเว็บ: `useLandmarks` ดึงครั้งเดียวตอนเปิดหน้า (พลาดแล้วเงียบ ไม่มีแถบข้อผิดพลาด) `LandmarkLayer` วาดจุดใน Pane `landmarks` (z-index 450) และป้ายชื่อตามผล `visibleLabelIndexes` ที่คำนวณใหม่หลังซูมหรือเลื่อนแผนที่ ปุ่ม "จุดสำคัญ" ในหน้า `UserPage` เก็บสถานะในคอมโพเนนต์อย่างเดียว คลาส CSS ขึ้นต้นด้วย `lm-` ท้ายไฟล์ `App.css`
 - ลองเอง: เปิด `/` ซูมเข้าไปที่ระดับ 14 ขึ้นไปจะเห็นป้ายชื่อ ปิดปุ่ม "จุดสำคัญ" จุดทั้งหมดต้องหายไป
 
+## ไฟล์เส้นทาง (routes)
+
+- ไฟล์ GeoJSON ของเส้นทางอยู่ใน `backend/data/routes/` (ตั้งชื่อ `route-<สาย>-outbound.geojson` / `-inbound.geojson`) พิกัดเรียง [ลองจิจูด, ละติจูด] และสายหนึ่งมีขาไปได้ 1 ไฟล์ ขากลับ 0-1 ไฟล์
+- รายการสาย (ชื่อ สี ไฟล์) อยู่ใน `backend/data/seed.json` ฟิลด์ `outbound_file` / `inbound_file` (ใช้เฉพาะชื่อไฟล์)
+- โหมด JSON: แก้ไฟล์แล้วรีสตาร์ท Backend (หรือรอแคช) ก็เห็นผล
+- โหมด Supabase: เส้นทางอยู่ในตาราง `route_paths` ต้องรัน `py -m backend.seed_supabase` ซ้ำหลังแก้ไฟล์หรือเพิ่มสาย (upsert รันซ้ำได้) แล้วรอแคช 60 วินาที หรือรีสตาร์ท Backend
+- ยังไม่มีหน้า admin สำหรับเพิ่ม/แก้สาย (เลื่อนไว้ ดู [Roadmap](./07-roadmap.md))
+
 ## ลองฟีเจอร์แจ้งปัญหาตั้งแต่ต้นจนจบ
 
 1. เริ่ม Backend และ React ตามด้านบน (โหมด JSON)
-2. เปิด `/` กด "⚑ แจ้งปัญหา" พิมพ์ข้อความ แนบรูป 1-3 รูป แล้วส่ง
+2. เปิด `/` กดปุ่ม "แจ้งปัญหา" (ไอคอนธง) บน Topbar พิมพ์ข้อความ แนบรูป 1-3 รูป แล้วส่ง
 3. เปิด `/login` ล็อกอิน `admin` / `9999` ระบบพาไป `/admin`
 4. เลือกเมนู "เรื่องที่แจ้ง" ตรวจข้อความ รูป แล้วกด "ปิดเรื่อง"
 5. รีเซ็ต: หยุด Backend แล้วลบ `backend/data/runtime.json` และโฟลเดอร์ `backend/data/uploads/`
@@ -174,17 +197,24 @@ npm run build
 
 1. คัดลอก [backend/.env.example](../backend/.env.example) เป็น `backend/.env`
 2. ใส่ `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` จาก Supabase Project Settings > API
-3. สร้างตาราง: เปิด Supabase Dashboard > SQL Editor วางเนื้อหา [backend/migrations/001_schema.sql](../backend/migrations/001_schema.sql) แล้วรัน (สร้าง 8 ตาราง เปิด RLS ทุกตารางโดยไม่ตั้ง policy และสร้าง bucket `report-images` แบบ private)
+3. สร้างตาราง: เปิด Supabase Dashboard > SQL Editor แล้ววางเนื้อหาไฟล์ใน [backend/migrations/](../backend/migrations/README.md) รันตามลำดับ:
+   1. `001_schema.sql` — 8 ตารางหลัก เปิด RLS ทุกตารางโดยไม่ตั้ง policy และสร้าง bucket `report-images` แบบ private
+   2. `002_retention_indexes.sql` — index ช่วยการลบข้อมูลเก่า (แนะนำ)
+   3. `003_daily_visitors.sql` — ตัวนับผู้เข้าชม
+   4. `004_admin_panel.sql` — สถานะ `pending` และตาราง `admin_log`
+   5. `005_vehicle_disable.sql` — คอลัมน์ปิดใช้รถ
+
+   `002`-`005` รันซ้ำได้และไม่ลบข้อมูล (รวมเป็น 10 ตาราง)
 4. ใส่ข้อมูลตั้งต้น: `py -m backend.seed_supabase` จาก root project (ปัจจุบัน 3 สาย, 5 เส้นทาง, 6 คัน) รันซ้ำได้อย่างปลอดภัย: routes และ route_paths ถูก upsert ส่วน vehicles เป็น insert-only จึงไม่เขียนทับรถที่มีตำแหน่งหรือสถานะจริงอยู่
-5. ตั้ง `ADMIN_PIN` (4-6 หลัก) ใน `backend/.env` เพื่อให้ Backend สร้างบัญชี admin ตอนเริ่มทำงาน
+5. ตั้ง `ADMIN_PIN` (4-6 หลัก) ใน `backend/.env` เพื่อให้ Backend สร้างบัญชี admin ตอนเริ่มทำงาน (Supabase ไม่มีบัญชีเริ่มต้น)
 6. Restart FastAPI
-7. ตรวจ `GET /api/health` โดยฟิลด์ `storage` ต้องเป็น `supabase`
+7. ตรวจ `GET /api/health` โดยฟิลด์ `storage` ต้องเป็น `supabase` แล้วลอง login ด้วย `admin` และ PIN ที่ตั้ง
 
 ในโหมด Supabase Backend จะ query ตาราง `accounts` ตอนเริ่มทำงาน ถ้าเชื่อมฐานข้อมูลไม่ได้หรือยังไม่ได้รัน migration จะ fail ทันที
 
 **คำเตือน:** `001_schema.sql` จะ drop ตารางเดิม (`routes`, `vehicles`, `drivers`, `trips`, `vehicle_locations` และตารางใหม่) ก่อนสร้างใหม่ ข้อมูลในตารางเหล่านั้นหายทั้งหมด ใช้กับฐานข้อมูลที่มีเพียงข้อมูล seed เท่านั้น
 
-โหมด Supabase รองรับเรื่องแจ้งปัญหาแล้ว รูปเก็บใน bucket `report-images` และ FastAPI เป็นผู้อ่านส่งให้ admin เท่านั้น SQL และการเรียก supabase-py จริงยังไม่เคยรันกับ Supabase project จริง
+โหมด Supabase รองรับเรื่องแจ้งปัญหาแล้ว รูปเก็บใน bucket `report-images` และ FastAPI เป็นผู้อ่านส่งให้ admin เท่านั้น เจ้าของโครงการรัน migration 001-005 และ seed กับ Supabase จริงแล้วและตรวจแล้ว ส่วนชุดทดสอบอัตโนมัติใช้ fake client
 
 ถ้าไม่สร้าง `backend/.env` ระบบจะใช้ไฟล์ JSON ต่อไปโดยอัตโนมัติ (`backend/data/runtime.json` ที่สร้างจาก `backend/data/seed.json` ตอนรันครั้งแรก)
 
@@ -192,15 +222,19 @@ npm run build
 
 - [ ] แผนที่โหลด OpenStreetMap
 - [ ] เส้นทางใช้ GeoJSON จริง
-- [ ] สาย มอ แดงมีขาไป/ขากลับ
+- [ ] สาย มอ แดงและสาย 3 มีขาไป/ขากลับ
 - [ ] สาย 7 ไม่สร้างเส้นขากลับปลอม
+- [ ] ไม่มีวงกลมต้นทาง/ปลายทางบนแผนที่ และเส้นบางลงเมื่อซูมออก
 - [ ] รถ Demo เคลื่อนที่
 - [ ] รถ GPS จริงไม่ถูก Simulation ทับ
 - [ ] รถ Stale จางและอยู่ตำแหน่งล่าสุด
 - [ ] รถ Stopped หายจากแผนที่
 - [ ] ซูมแล้วไม่เด้งกลับ
 - [ ] Mobile แผนที่อยู่ด้านบน
-- [ ] ปุ่มตำแหน่งทำงาน
+- [ ] ปุ่มตำแหน่งทำงาน และหลังอนุญาตตำแหน่งการ์ดสายแสดงเวลารถมาถึง
+- [ ] ปุ่ม "จุดสำคัญ" ปิดอยู่ตอนเปิดหน้า เปิดแล้วเห็น 12 จุด ป้ายชื่อขึ้นเมื่อซูม 14 ขึ้นไป
+- [ ] ปุ่มบน Topbar สูงเท่ากัน (44px) บนมือถือไม่ล้น
+- [ ] แจ้งปัญหาพร้อมรูปได้ และขึ้นในหน้า admin
 
 ## Checklist ทดสอบ Driver
 
@@ -215,6 +249,7 @@ npm run build
 - [ ] ส่ง heartbeat ต่อเนื่อง
 - [ ] ทิศทางถูกตรวจจาก GPS
 - [ ] หยุดงานแล้วรถเป็น Stopped
+- [ ] admin ปิดใช้รถ: หน้าคนขับขึ้น "รถคันนี้ถูกปิดใช้" และกลับมาใช้ได้เมื่อเปิดใช้
 
 ## Checklist ทดสอบ Admin
 
@@ -223,7 +258,8 @@ npm run build
 - [ ] เมนู "เรื่องที่แจ้ง" แสดงเรื่องใหม่และปิดเรื่องได้
 - [ ] หน้า "ภาพรวม" แสดงการ์ดตัวเลข, ต้องทำตอนนี้, แผนที่สดย่อ, รายสาย, ผู้เข้าชม และกิจกรรมล่าสุด
 - [ ] หน้า "คนขับ": อนุมัติ, ปฏิเสธ, ระงับพร้อมเหตุผล, เปิดใช้อีกครั้ง, เปลี่ยนรถ, ตั้ง PIN ใหม่ และมีผลทันที
-- [ ] ใช้ได้ที่ความกว้าง 320, 375, 768 และ 1280px ไม่มีการเลื่อนหน้าแนวนอน
+- [ ] หน้า "รถ": ปิดใช้และเปิดใช้อีกครั้ง รถหายและกลับมาในหน้าผู้โดยสาร
+- [ ] ใช้ได้ที่ความกว้าง 320, 375, 768 และ 1280px ไม่มีการเลื่อนหน้าแนวนอน (≤700px เป็นแถบเมนูล่าง)
 - [ ] จำนวนสาย/รถถูกต้อง
 - [ ] แสดงสถานะภาษาไทย
 - [ ] รับ WebSocket update
@@ -241,3 +277,22 @@ git diff -- backend\data\seed.json
 ```
 
 ถ้าต้องการเปลี่ยนข้อมูลตั้งต้นของ Demo ให้แก้ `backend/data/seed.json` (ใช้ `pin_hash` แบบ bcrypt ไม่เก็บ PIN plain text) แล้วลบ `runtime.json` เพื่อให้สร้างใหม่
+
+## แก้ปัญหาที่พบบ่อย
+
+| อาการ | สาเหตุที่เป็นไปได้ / วิธีแก้ |
+|---|---|
+| Backend ไม่ยอมเริ่มในโหมด Supabase | เชื่อมฐานข้อมูลไม่ได้หรือยังไม่รัน `001_schema.sql` (Backend query ตาราง `accounts` ตอนเริ่ม) ตรวจ `SUPABASE_URL` / key และ migration |
+| `SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set together` | ตั้งตัวแปรไว้เพียงตัวเดียว ตั้งทั้งคู่หรือลบทั้งคู่ |
+| login admin ไม่ได้ในโหมด Supabase | ยังไม่ได้ตั้ง `ADMIN_PIN` (ไม่มีบัญชีเริ่มต้น) หรือ PIN ไม่ใช่ตัวเลข 4-6 หลัก ดู log ตอนเริ่ม |
+| ทุกคนต้อง login ใหม่หลังรีสตาร์ท | ไม่ได้ตั้ง `JWT_SECRET` (สุ่มใหม่ทุกครั้ง) |
+| login แล้วได้ 403 | `account_pending` รอ admin อนุมัติ / `account_suspended` ถูกระงับ (ข้อความมีเหตุผล) |
+| login แล้วได้ 429 | เกิน rate limit (ล้มเหลว 5 ครั้งต่อบัญชีหรือ 20 ครั้งต่อ IP ใน 5 นาที) รอตาม `Retry-After` หรือรีสตาร์ท Backend |
+| คนขับส่งพิกัดได้ 409 `vehicle_disabled` | admin ปิดใช้รถ เปิดใช้ที่หน้า "รถ" |
+| ผู้โดยสารไม่เห็นรถ | รถเป็น `offline`/ถูกปิดใช้ หรือเงียบเกิน `AUTO_STOP_SECONDS` ระบบหยุดให้เอง คนขับต้องกดเริ่มใหม่ |
+| HTTP 500 สุ่มตอน refresh (Supabase) | เคยเกิดจาก HTTP/2 ของ supabase-py บน Windows แก้แล้วโดยสลับเป็น HTTP/1.1 ถ้ายังเจอให้ดู log `Could not switch the Supabase client to HTTP/1.1` |
+| แผนที่ไม่มีจุดสำคัญ | ปุ่ม "จุดสำคัญ" ปิดอยู่ตั้งแต่แรก หรือไฟล์ `landmarks.geojson` เสีย (ดู warning ใน log) |
+| ขอตำแหน่งบนมือถือไม่ได้ | ต้องเปิดผ่าน HTTPS ใช้ `npm run dev:lan` |
+| หน้าคนขับบน iPad ล็อกจอแล้วกลับไปสถานะเดิม | ปัญหาที่รู้ ดู [Roadmap](./07-roadmap.md) เปิด `/driver?debug=1` เพื่อดูบันทึก |
+| `npm run lint` มีคำเตือน | คำเตือนเดิม 4 ข้อ (`UserPage.tsx`, `DriverPage.tsx`) ไม่ใช่ข้อผิดพลาด |
+| อยากรีเซ็ตข้อมูล Demo (โหมด JSON) | หยุด Backend ลบ `backend/data/runtime.json` และ `backend/data/uploads/` |
