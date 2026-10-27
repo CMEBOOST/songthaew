@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AdminError, SUSPEND_REASONS, actionsFor, approveDriver, changeDriverVehicle, combineSuspendReason, countByStatus,
-  describeActivity, availableVehicles, filterDrivers, isValidPin, resolveSelection, fetchAdminLog, fetchDrivers, reactivateDriver, rejectDriver, resetDriverPin, statusLabel, suspendDriver,
+  describeActivity, availableVehicles, formStillValid, filterDrivers, isValidPin, resolveSelection, fetchAdminLog, fetchDrivers, reactivateDriver, rejectDriver, resetDriverPin, statusLabel, suspendDriver,
 } from './adminDrivers'
 import type { ActivityEntry, DriverAccount, RejectResult } from './adminDrivers'
 
@@ -156,9 +156,16 @@ describe('driver page helpers', () => {
   })
   const list = [mk('a', 'pending', 'V1'), mk('b', 'active', 'V2'), mk('c', 'inactive', 'V3')]
 
-  it('availableVehicles excludes vehicles owned by active or pending drivers only', () => {
+  it('availableVehicles excludes every vehicle that any account owns', () => {
     const vehicles = [{ id: 'V1' }, { id: 'V2' }, { id: 'V3' }, { id: 'V4' }]
-    expect(availableVehicles(vehicles, list).map(v => v.id)).toEqual(['V3', 'V4'])
+    expect(availableVehicles(vehicles, list).map(v => v.id)).toEqual(['V4'])
+  })
+
+  it('formStillValid only when the form driver is the selected one', () => {
+    expect(formStillValid('a', 'a')).toBe(true)
+    expect(formStillValid('a', 'b')).toBe(false)
+    expect(formStillValid('a', null)).toBe(false)
+    expect(formStillValid(null, 'a')).toBe(false)
   })
 
   it('filterDrivers filters by status or returns all', () => {

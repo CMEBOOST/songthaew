@@ -128,10 +128,16 @@ export function combineSuspendReason(choice: string, other: string): string {
   return choice === OTHER_REASON ? other.trim() : choice
 }
 
-// Vehicles with no active/pending owner (inactive owners do not hold a vehicle).
+// Suspending does not release a vehicle and the backend rejects any other owner, so every account with a vehicle_id owns it
+// (this includes the selected driver's own vehicle).
 export function availableVehicles<T extends { id: string }>(vehicles: T[], drivers: DriverAccount[]): T[] {
-  const taken = new Set(drivers.filter(d => d.status !== 'inactive' && d.vehicle_id).map(d => d.vehicle_id))
+  const taken = new Set(drivers.filter(d => d.vehicle_id).map(d => d.vehicle_id))
   return vehicles.filter(v => !taken.has(v.id))
+}
+
+// A form opened for one driver must never act on another.
+export function formStillValid(formDriverId: string | null, selectedId: string | null): boolean {
+  return formDriverId !== null && formDriverId === selectedId
 }
 
 export function filterDrivers(drivers: DriverAccount[], filter: 'all' | DriverStatus): DriverAccount[] {

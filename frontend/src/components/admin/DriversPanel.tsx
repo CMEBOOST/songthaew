@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Vehicle } from '../../types'
 import {
   AdminError, SUSPEND_REASONS, actionsFor, approveDriver, availableVehicles, changeDriverVehicle, combineSuspendReason,
-  countByStatus, fetchDrivers, filterDrivers, isValidPin, reactivateDriver, rejectDriver, resetDriverPin, resolveSelection,
+  countByStatus, fetchDrivers, filterDrivers, formStillValid, isValidPin, reactivateDriver, rejectDriver, resetDriverPin, resolveSelection,
   statusLabel, suspendDriver,
 } from '../../lib/adminDrivers'
 import type { DriverAccount, DriverAction, DriverStatus } from '../../lib/adminDrivers'
@@ -38,6 +38,8 @@ export function DriversPanel({ token, vehicles, onUnauthorized, onChanged }: Pro
   const [filter, setFilter] = useState<Filter>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>(null)
+  const [formDriverId, setFormDriverId] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -50,6 +52,7 @@ export function DriversPanel({ token, vehicles, onUnauthorized, onChanged }: Pro
   const busyRef = useRef(false)
   const seq = useRef(0)
   const cardRef = useRef<HTMLElement | null>(null)
+  const formRef = useRef<HTMLDivElement | null>(null)
   const latest = useRef({ token, onUnauthorized, onChanged })
   useEffect(() => { latest.current = { token, onUnauthorized, onChanged } })
 
@@ -68,10 +71,13 @@ export function DriversPanel({ token, vehicles, onUnauthorized, onChanged }: Pro
       if (!mounted.current || mine !== seq.current) return
       setDrivers(list)
       setLoaded(true)
+      setLoadError('')
     } catch (err) {
-      if (mine === seq.current) handleError(err)
+      if (mine !== seq.current || !mounted.current) return
+      if (err instanceof AdminError && err.status === 401) latest.current.onUnauthorized()
+      else setLoadError(err instanceof AdminError && err.status !== 0 ? err.message : NETWORK)
     }
-  }, [handleError])
+  }, [])
 
   useEffect(() => {
     mounted.current = true
@@ -86,7 +92,13 @@ export function DriversPanel({ token, vehicles, onUnauthorized, onChanged }: Pro
   const counts = countByStatus(drivers)
   const freeVehicles = availableVehicles(vehicles, drivers)
 
-  const closeForms = () => { setMode(null); setFormError(''); setReasonChoice(SUSPEND_REASONS[0]); setReasonOther(''); setVehicleChoice(''); setPin('') }
+  const closeForms = () => { setMode(null); setFormDriverId(null); setFormError(''); setReasonChoice(SUSPEND_REASONS[0]); setReasonOther(''); setVehicleChoice(''); setPin('') }
+
+  if (mode !== null && !formStillValid(formDriverId, activeId)) closeForms()
+
+  useEffect(() => {
+    if (mode !== null) formRef.current?.querySelector<HTMLElement>('select, input, button')?.focus()
+  }, [mode])
 
   const select = (id: string) => {
     if (id !== activeId) { closeForms(); setNotice(''); setError('') }
@@ -114,7 +126,11 @@ export function DriversPanel({ token, vehicles, onUnauthorized, onChanged }: Pro
       if (!mounted.current) return
       setNotice('')
       handleError(err)
-      if (err instanceof AdminError && (err.status === 409 || err.status === 404)) { closeForms(); await load() }
+      if (err instanceof AdminError && (err.status === 409 || err.status === 404)) {
+        closeForms()
+        await load()
+        if (mounted.current) latest.current.onChanged()
+      }
     } finally {
       busyRef.current = false
       if (mounted.current) setBusy(false)
@@ -124,20 +140,23 @@ export function DriversPanel({ token, vehicles, onUnauthorized, onChanged }: Pro
   const act = (d: DriverAccount, action: DriverAction) => {
     if (action === 'approve') void run(async () => { await approveDriver(token, d.id); return `อนุมัติ ${d.username} แล้ว` })
     else if (action === 'reactivate') void run(async () => { await reactivateDriver(token, d.id); return `เปิดใช้งาน ${d.username} อีกครั้ง` })
-    else { closeForms(); setNotice(''); setMode(action) }
+    else { closeForms(); setNotice(''); setFormDriverId(d.id); setMode(action) }
   }
 
   const confirmSuspend = (d: DriverAccount) => {
+    if (!formStillValid(formDriverId, d.id)) { closeForms(); return }
     const reason = combineSuspendReason(reasonChoice, reasonOther)
-    if (!reason) { setFormError('กรุณาระบุเหตุผล'); return }
+    if (!reason) { setFormError('ระบุเหตุผลก่อน'); return }
     void run(async () => { await suspendDriver(token, d.id, reason); return `ระงับ ${d.username} แล้ว มีผลทันที` })
   }
-  const confirmReject = (d: DriverAccount) => void run(async () => { await rejectDriver(token, d.id); return 'ปฏิเสธคำขอแล้ว' })
+  const confirmReject = (d: DriverAccount) => !formStillValid(formDriverId, d.id) ? closeForms() : void run(async () => { await rejectDriver(token, d.id); return 'ปฏิเสธคำขอแล้ว' })
   const confirmVehicle = (d: DriverAccount) => {
-    if (!vehicleChoice) { setFormError('กรุณาเลือกรถ'); return }
+    if (!formStillValid(formDriverId, d.id)) { closeForms(); return }
+    if (!vehicleChoice) { setFormError('เลือกรถก่อน'); return }
     void run(async () => { await changeDriverVehicle(token, d.id, vehicleChoice); return `เปลี่ยนรถของ ${d.username} เป็น ${vehicleChoice}` })
   }
   const confirmPin = (d: DriverAccount) => {
+    if (!formStillValid(formDriverId, d.id)) { closeForms(); return }
     if (!isValidPin(pin)) { setFormError('PIN ต้องเป็นตัวเลข 4-6 หลัก'); return }
     void run(async () => { await resetDriverPin(token, d.id, pin); return `ตั้ง PIN ใหม่ให้ ${d.username} แล้ว` })
   }
@@ -150,10 +169,11 @@ export function DriversPanel({ token, vehicles, onUnauthorized, onChanged }: Pro
       {FILTERS.map(f => <button key={f.key} type="button" className={`ad-filter${filter === f.key ? ' active' : ''}`} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label} {counts[f.key]}</button>)}
     </div>
     {notice && <p className="ad-notice" role="status">{notice}</p>}
+    {loadError && <p className="error ad-error" role="alert">{loadError}</p>}
     {error && <p className="error ad-error" role="alert">{error}</p>}
     <div className="ad-split">
       <section className="ad-card ad-split-list" aria-label="รายการคนขับ">
-        {!loaded && !error ? <p className="ad-empty">กำลังโหลด...</p> : visible.length === 0 ? <p className="ad-empty">ไม่มีบัญชีในหมวดนี้</p> : <ul className="ad-list">
+        {!loaded ? (loadError ? <p className="ad-empty">โหลดรายการไม่สำเร็จ</p> : <p className="ad-empty">กำลังโหลด...</p>) : visible.length === 0 ? <p className="ad-empty">ไม่มีบัญชีในหมวดนี้</p> : <ul className="ad-list">
           {visible.map(d => <li key={d.id} className="ad-driver-li">
             <button type="button" className={`ad-driver-row${d.id === activeId ? ' selected' : ''}`} aria-pressed={d.id === activeId} onClick={() => select(d.id)}>
               <span className="ad-driver-main"><b className="ad-driver-name">{d.username}</b>{secondary(d) && <small>{secondary(d)}</small>}</span>
@@ -177,20 +197,20 @@ export function DriversPanel({ token, vehicles, onUnauthorized, onChanged }: Pro
           {mode === null && <div className="ad-actions">
             {actionsFor(selected.status).map(a => <button key={a} type="button" className={`ad-btn${a === 'approve' || a === 'reactivate' ? ' primary' : ''}${a === 'reject' || a === 'suspend' ? ' danger' : ''}`} disabled={busy} onClick={() => act(selected, a)}>{ACTION_LABEL[a]}</button>)}
           </div>}
-          {mode === 'reject' && <div className="ad-confirm"><p className="ad-confirm-title">ปฏิเสธคำขอของ {selected.username}?</p>
+          {mode === 'reject' && <div className="ad-confirm" ref={formRef}><p className="ad-confirm-title">ปฏิเสธคำขอของ {selected.username}?</p>
             <div className="ad-actions"><button type="button" className="ad-btn danger" disabled={busy} onClick={() => confirmReject(selected)}>ยืนยันปฏิเสธ</button>{cancel}</div></div>}
-          {mode === 'suspend' && <div className="ad-confirm"><p className="ad-confirm-title">ระงับ {selected.username}?</p>
+          {mode === 'suspend' && <div className="ad-confirm" ref={formRef}><p className="ad-confirm-title">ระงับ {selected.username}?</p>
             <label className="ad-field">เหตุผล<select value={reasonChoice} disabled={busy} onChange={e => { setReasonChoice(e.target.value); setFormError('') }}>{SUSPEND_REASONS.map(r => <option key={r} value={r}>{r}</option>)}</select></label>
             {reasonChoice === 'อื่นๆ' && <label className="ad-field">ระบุเหตุผล<input type="text" value={reasonOther} maxLength={200} disabled={busy} onChange={e => { setReasonOther(e.target.value); setFormError('') }} /></label>}
-            {formError && <p className="error">{formError}</p>}
+            {formError && <p className="error" role="alert">{formError}</p>}
             <div className="ad-actions"><button type="button" className="ad-btn danger" disabled={busy} onClick={() => confirmSuspend(selected)}>ยืนยันระงับ</button>{cancel}</div></div>}
-          {mode === 'vehicle' && <div className="ad-confirm"><p className="ad-confirm-title">เปลี่ยนรถของ {selected.username}</p>
+          {mode === 'vehicle' && <div className="ad-confirm" ref={formRef}><p className="ad-confirm-title">เปลี่ยนรถของ {selected.username}</p>
             {freeVehicles.length === 0 ? <p className="ad-empty">ไม่มีรถว่าง</p> : <label className="ad-field">รถที่ว่าง<select value={vehicleChoice} disabled={busy} onChange={e => { setVehicleChoice(e.target.value); setFormError('') }}><option value="">เลือกรถ</option>{freeVehicles.map(v => <option key={v.id} value={v.id}>{v.id}</option>)}</select></label>}
-            {formError && <p className="error">{formError}</p>}
+            {formError && <p className="error" role="alert">{formError}</p>}
             <div className="ad-actions"><button type="button" className="ad-btn primary" disabled={busy || freeVehicles.length === 0} onClick={() => confirmVehicle(selected)}>บันทึก</button>{cancel}</div></div>}
-          {mode === 'pin' && <div className="ad-confirm"><p className="ad-confirm-title">ตั้ง PIN ใหม่ให้ {selected.username}</p>
+          {mode === 'pin' && <div className="ad-confirm" ref={formRef}><p className="ad-confirm-title">ตั้ง PIN ใหม่ให้ {selected.username}</p>
             <label className="ad-field">PIN ใหม่ (ตัวเลข 4-6 หลัก)<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={pin} disabled={busy} onChange={e => { setPin(e.target.value.replace(/\D/g, '')); setFormError('') }} /></label>
-            {formError && <p className="error">{formError}</p>}
+            {formError && <p className="error" role="alert">{formError}</p>}
             <div className="ad-actions"><button type="button" className="ad-btn primary" disabled={busy} onClick={() => confirmPin(selected)}>ตั้ง PIN</button>{cancel}</div></div>}
         </>}
       </section>
