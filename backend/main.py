@@ -273,13 +273,14 @@ def vehicle_connection_state(vehicle: dict[str, Any]) -> str:
 
 
 def public_vehicle(vehicle: dict[str, Any]) -> dict[str, Any]:
-    return {**vehicle, "connection_state": vehicle_connection_state(vehicle)}
+    shown = {key: value for key, value in vehicle.items() if key not in ("disabled", "disabled_at")}
+    return {**shown, "connection_state": vehicle_connection_state(vehicle)}
 
 
 async def sweep_expired_vehicles() -> list[str]:
     """Take running vehicles that stopped reporting offline, close their trips and tell clients."""
     stopped: list[str] = []
-    for vehicle in storage.list_vehicles():
+    for vehicle in storage.list_vehicles(include_disabled=False):
         age_seconds = seconds_since_update(vehicle)
         if vehicle["status"] != "running" or age_seconds is None or age_seconds <= AUTO_STOP_SECONDS:
             continue
@@ -328,11 +329,19 @@ def route_geometry(route_id: str, direction: Literal["outbound", "inbound"]) -> 
 
 @app.get("/api/vehicles")
 def list_vehicles() -> list[dict[str, Any]]:
-    vehicles = storage.list_vehicles()
-    return [
-        {**vehicle, "connection_state": vehicle_connection_state(vehicle)}
-        for vehicle in vehicles
-    ]
+    return [public_vehicle(vehicle) for vehicle in storage.list_vehicles(include_disabled=False)]
+
+
+def vehicle_disabled_response() -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": "รถคันนี้ถูกปิดใช้ ติดต่อผู้ดูแล", "code": "vehicle_disabled"})
+
+
+@app.get("/api/vehicles/{vehicle_id}/self")
+def vehicle_self(vehicle_id: str, driver_id: str = Depends(require_vehicle_driver)) -> dict[str, Any]:
+    vehicle = storage.get_vehicle(vehicle_id)
+    if vehicle is None:
+        raise HTTPException(status_code=404, detail="Vehicle not found")
+    return {key: vehicle[key] for key in ("id", "route_id", "direction", "status", "disabled")}
 
 
 @app.post("/api/vehicles/{vehicle_id}/location")
@@ -340,6 +349,8 @@ async def update_location(vehicle_id: str, update: LocationUpdate, driver_id: st
     vehicle = storage.get_vehicle(vehicle_id)
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
+    if vehicle["disabled"]:
+        return vehicle_disabled_response()
     route = storage.get_route(vehicle["route_id"])
     if route is None:
         raise HTTPException(status_code=500, detail="Vehicle route is missing")
@@ -364,6 +375,8 @@ async def update_vehicle_status(vehicle_id: str, update: VehicleStatusUpdate, dr
     vehicle = storage.get_vehicle(vehicle_id)
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
+    if vehicle["disabled"]:
+        return vehicle_disabled_response()
     if vehicle["status"] != update.status:
         vehicle["status_changed_at"] = now()
     vehicle["status"] = update.status
@@ -391,6 +404,8 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
         raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว")
     vehicle = next((item for item in storage.list_vehicles() if item["id"].lower() == registration.vehicle_id.lower()), None)
     new_vehicle = None
+    if vehicle is not None and vehicle["disabled"]:
+        raise HTTPException(status_code=409, detail="รหัสรถนี้ถูกปิดใช้")
     if vehicle is None:
         vehicle = new_vehicle = {
             "id": registration.vehicle_id,
@@ -659,7 +674,8 @@ def change_vehicle(admin_id: str, account_id: str, vehicle_id: str) -> dict[str,
     try:
         new_id = storage.assign_vehicle(account_id, vehicle_id)
     except StorageConflict as conflict:
-        raise HTTPException(status_code=409, detail="รถคันนี้มีคนขับลงทะเบียนแล้ว") from conflict
+        message = "รถคันนี้ถูกปิดใช้" if str(conflict) == "disabled" else "รถคันนี้มีคนขับลงทะเบียนแล้ว"
+        raise HTTPException(status_code=409, detail=message) from conflict
     except LookupError as error:
         # The account was verified above, so what is missing now is the vehicle.
         raise HTTPException(status_code=404, detail="ไม่พบรถ") from error
