@@ -27,7 +27,7 @@ export async function attemptLogin(username: string, pin: string): Promise<Login
       if (body?.code === 'account_suspended') return { kind: 'suspended', message: typeof body.detail === 'string' && body.detail ? body.detail : 'บัญชีถูกระงับ' }
       return { kind: 'error' }
     }
-    if (response.ok && body && typeof body.access_token === 'string' && body.access_token !== '') return { kind: 'ok', result: body as unknown as LoginResult }
+    if (response.ok && body && typeof body.access_token === 'string' && body.access_token !== '' && typeof body.role === 'string' && typeof body.expires_in === 'number' && Number.isFinite(body.expires_in) && body.expires_in > 0) return { kind: 'ok', result: body as unknown as LoginResult }
     return { kind: 'error' }
   } catch {
     return { kind: 'error' }
@@ -38,4 +38,8 @@ export function nextAfterPoll(outcome: LoginOutcome): 'stay' | 'enter' | 'leave'
   if (outcome.kind === 'ok') return 'enter'
   if (outcome.kind === 'invalid' || outcome.kind === 'suspended') return 'leave'
   return 'stay'
+}
+
+export function canCheckNow(lastCheckAt: number | null, now: number, minGapMs = 5000): boolean {
+  return lastCheckAt === null || now < lastCheckAt || now - lastCheckAt >= minGapMs
 }

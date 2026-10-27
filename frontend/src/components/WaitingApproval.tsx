@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { attemptLogin, nextAfterPoll, type LoginResult } from '../lib/loginOutcome'
+import { attemptLogin, canCheckNow, nextAfterPoll, type LoginResult } from '../lib/loginOutcome'
 
 const INTERVAL_MS = 30000
 const UNKNOWN = '—'
@@ -20,6 +20,7 @@ export function WaitingApproval({ username, vehicleLabel, routeLabel, pin, onApp
   const [nextAt, setNextAt] = useState(() => Date.now() + INTERVAL_MS)
   const [now, setNow] = useState(() => Date.now())
   const busy = useRef(false)
+  const lastCheckAt = useRef<number | null>(null)
   const alive = useRef(true)
   const nextAtRef = useRef(nextAt)
   useEffect(() => { nextAtRef.current = nextAt }, [nextAt])
@@ -31,8 +32,9 @@ export function WaitingApproval({ username, vehicleLabel, routeLabel, pin, onApp
   }, [])
 
   const check = useCallback(async () => {
-    if (busy.current || !alive.current) return
+    if (busy.current || !alive.current || !canCheckNow(lastCheckAt.current, Date.now())) return
     busy.current = true
+    lastCheckAt.current = Date.now()
     setChecking(true)
     const outcome = await attemptLogin(latest.current.username, latest.current.pin)
     busy.current = false
@@ -67,7 +69,7 @@ export function WaitingApproval({ username, vehicleLabel, routeLabel, pin, onApp
   const hasRoute = routeLabel !== '' && routeLabel !== UNKNOWN
   const request = [hasVehicle ? vehicleLabel : '', hasRoute ? routeLabel : ''].filter(Boolean).join(' · ')
 
-  return <section className="wa-card panel" aria-live="polite">
+  return <section className="wa-card panel">
     <div className="wa-icon" aria-hidden="true">⏳</div>
     <h2 className="wa-title">รอผู้ดูแลอนุมัติ</h2>
     <p className="wa-text">บัญชีของคุณถูกสร้างแล้ว แต่ยังขับรถไม่ได้จนกว่าผู้ดูแลจะอนุมัติ ปิดหน้านี้ได้ แล้วกลับมาเข้าสู่ระบบอีกครั้งภายหลัง</p>
@@ -81,7 +83,7 @@ export function WaitingApproval({ username, vehicleLabel, routeLabel, pin, onApp
       {request && <div><span>รถที่ขอขับ</span><strong>{request}</strong></div>}
     </div>
     <button className="primary-action wa-btn" disabled={checking} onClick={() => void check()}>{checking ? 'กำลังตรวจสอบ…' : 'ตรวจสอบสถานะอีกครั้ง'}</button>
-    {hint && <p className="wa-hint">{hint}</p>}
+    <p className="wa-hint" role="status">{checking ? 'กำลังตรวจสอบ…' : hint}</p>
     <p className="wa-hint">ตรวจอัตโนมัติอีก {seconds} วินาที</p>
     <button className="wa-btn wa-secondary" onClick={onBack}>กลับไปหน้าเข้าสู่ระบบ</button>
   </section>

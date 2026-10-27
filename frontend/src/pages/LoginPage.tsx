@@ -36,6 +36,7 @@ export default function LoginPage() {
 
   const leaveWaiting = (text: string) => {
     setWaiting(null)
+    setMode('login')
     setPin('')
     setRegisterPin('')
     setConfirmPin('')

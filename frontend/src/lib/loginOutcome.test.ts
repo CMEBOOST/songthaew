@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { attemptLogin, nextAfterPoll, type LoginOutcome } from './loginOutcome'
+import { attemptLogin, canCheckNow, nextAfterPoll, type LoginOutcome } from './loginOutcome'
 
 const result = { access_token: 't', driver_id: 'd1', vehicle_id: 'v1', role: 'driver', expires_in: 60 }
 
@@ -64,6 +64,12 @@ describe('attemptLogin', () => {
     stubFetch(200, { role: 'driver' })
     expect(await attemptLogin('a', '1')).toEqual({ kind: 'error' })
   })
+  it('200 with a bad expires_in or role is error', async () => {
+    for (const bad of [{ expires_in: 0 }, { expires_in: -5 }, { expires_in: '60' }, { expires_in: Infinity }, { expires_in: null }, { role: 5 }, { role: undefined }]) {
+      stubFetch(200, { ...result, ...bad })
+      expect(await attemptLogin('a', '1')).toEqual({ kind: 'error' })
+    }
+  })
   it('maps other statuses to error', async () => {
     stubFetch(500, {})
     expect(await attemptLogin('a', '1')).toEqual({ kind: 'error' })
@@ -86,4 +92,15 @@ describe('nextAfterPoll', () => {
   for (const [outcome, expected] of cases) {
     it(`${outcome.kind} -> ${expected}`, () => { expect(nextAfterPoll(outcome)).toBe(expected) })
   }
+})
+
+describe('canCheckNow', () => {
+  it('allows the first check', () => { expect(canCheckNow(null, 1000)).toBe(true) })
+  it('blocks inside the default 5 s gap', () => { expect(canCheckNow(1000, 5999)).toBe(false) })
+  it('allows at and after the gap', () => {
+    expect(canCheckNow(1000, 6000)).toBe(true)
+    expect(canCheckNow(1000, 9000)).toBe(true)
+  })
+  it('honours a custom gap', () => { expect(canCheckNow(0, 100, 200)).toBe(false) })
+  it('allows when the clock went backwards', () => { expect(canCheckNow(5000, 1000)).toBe(true) })
 })
