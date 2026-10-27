@@ -708,6 +708,92 @@ async def admin_reset_driver_pin(account_id: str, body: PinReset, admin_id: str 
     return await asyncio.to_thread(reset_pin, admin_id, account_id, body.pin)
 
 
+NOT_A_VEHICLE = "ไม่พบรถ"
+NEEDS_MIGRATION_005 = "ยังไม่ได้รัน migration 005 ในฐานข้อมูล (ต้องรันก่อนจึงจะปิดใช้รถได้)"
+
+
+def vehicle_state_label(disabled: bool) -> str:
+    return "ปิดใช้" if disabled else "ใช้งานอยู่"
+
+
+def admin_vehicle(item: dict[str, Any]) -> dict[str, Any]:
+    """A vehicle as the admin list shows it: the disabled flag stays visible, plus the linked driver."""
+    return {
+        "id": item["id"],
+        "route_id": item["route_id"],
+        "direction": item["direction"],
+        "status": item["status"],
+        "connection_state": vehicle_connection_state(item),
+        "last_updated": item.get("last_updated"),
+        "disabled": bool(item.get("disabled")),
+        "disabled_at": item.get("disabled_at"),
+        "driver": item.get("driver"),
+    }
+
+
+def vehicle_view(vehicle_id: str) -> dict[str, Any]:
+    item = next((item for item in storage.list_vehicles_with_drivers() if item["id"] == vehicle_id), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail=NOT_A_VEHICLE)
+    return admin_vehicle(item)
+
+
+@app.get("/api/admin/vehicles")
+async def admin_list_vehicles(
+    state: Literal["all", "active", "disabled"] = "all",
+    _admin: str = Depends(require_admin),
+) -> list[dict[str, Any]]:
+    items = await asyncio.to_thread(storage.list_vehicles_with_drivers)
+    shown = [admin_vehicle(item) for item in items]
+    if state == "active":
+        return [item for item in shown if not item["disabled"]]
+    if state == "disabled":
+        return [item for item in shown if item["disabled"]]
+    return shown
+
+
+def switch_vehicle(admin_id: str, vehicle_id: str, disable: bool) -> dict[str, Any] | None:
+    """Disable or enable a vehicle; returns the vehicle when a running one was taken offline."""
+    try:
+        # The guard makes the change atomic: of two simultaneous identical requests only one succeeds.
+        changed = storage.set_vehicle_disabled(vehicle_id, disable, expected=not disable)
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=NEEDS_MIGRATION_005) from error
+    if not changed:
+        current = storage.get_vehicle(vehicle_id)
+        if current is None:
+            raise HTTPException(status_code=404, detail=NOT_A_VEHICLE)
+        raise HTTPException(
+            status_code=409,
+            detail=f"รถนี้อยู่ในสถานะ {vehicle_state_label(bool(current['disabled']))} ทำรายการนี้ไม่ได้",
+        )
+    item = next((item for item in storage.list_vehicles_with_drivers() if item["id"] == vehicle_id), None)
+    driver = item["driver"]["username"] if item and item.get("driver") else None
+    if disable:
+        was_running = bool(item) and item["status"] == "running"
+        stopped = stop_running_vehicle(vehicle_id) if was_running else None
+        write_admin_log(admin_id, "vehicle.disable", vehicle_id, {"driver": driver, "was_running": was_running})
+        return stopped
+    # A late GPS ping may have set the vehicle running while it was disabled: start from a clean offline state.
+    storage.set_vehicle_status(vehicle_id, "offline")
+    storage.stop_vehicle_trips(vehicle_id)
+    write_admin_log(admin_id, "vehicle.enable", vehicle_id, {"driver": driver})
+    return None
+
+
+@app.post("/api/admin/vehicles/{vehicle_id}/disable")
+async def admin_disable_vehicle(vehicle_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    stopped = await asyncio.to_thread(switch_vehicle, admin_id, vehicle_id, True)
+    await announce_offline(stopped)  # before building the view, which can fail if the vehicle vanished meanwhile
+    return await asyncio.to_thread(vehicle_view, vehicle_id)
+
+
+@app.post("/api/admin/vehicles/{vehicle_id}/enable")
+async def admin_enable_vehicle(vehicle_id: str, admin_id: str = Depends(require_admin)) -> dict[str, Any]:
+    await asyncio.to_thread(switch_vehicle, admin_id, vehicle_id, False)
+    return await asyncio.to_thread(vehicle_view, vehicle_id)
+
+
 @app.get("/api/reports")
 def list_reports(
     status: Literal["new", "closed", "all"] = "all",

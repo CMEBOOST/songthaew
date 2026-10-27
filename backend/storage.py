@@ -866,11 +866,12 @@ class Storage:
     def set_vehicle_status(self, vehicle_id: str, status: str) -> None:
         """Change only the status so a location written meanwhile is not overwritten."""
         if self.client is None:
-            data = self._read_json()
-            for vehicle in data["vehicles"]:
-                if vehicle["id"] == vehicle_id:
-                    vehicle["status"] = status
-            self._write_json(data)
+            with self._file_lock:
+                data = self._read_json()
+                for vehicle in data["vehicles"]:
+                    if vehicle["id"] == vehicle_id:
+                        vehicle["status"] = status
+                self._write_json(data)
             return
         self.client.table("vehicles").update({
             "status": status,
