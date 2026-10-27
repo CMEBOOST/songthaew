@@ -16,3 +16,13 @@ export function badgeText(count: number): string {
   if (!Number.isFinite(count) || count <= 0) return ''
   return count > 99 ? '99+' : String(Math.floor(count))
 }
+
+// The phone layout shows these in a bottom bar; everything else goes behind "เพิ่มเติม".
+export const BOTTOM_PRIMARY: AdminPageKey[] = ['home', 'live', 'drivers', 'reports']
+
+export function splitMenu(menu: AdminMenuItem[], primary: AdminPageKey[] = BOTTOM_PRIMARY): { primary: AdminMenuItem[]; more: AdminMenuItem[] } {
+  return {
+    primary: primary.map(key => menu.find(item => item.key === key)).filter((item): item is AdminMenuItem => item !== undefined),
+    more: menu.filter(item => !primary.includes(item.key)),
+  }
+}

@@ -104,18 +104,19 @@ export function OverviewPanel({ token, vehicles, routes, drivers, pendingCount, 
       </ul>}
     </section>
 
+    <section className="ad-card ad-ov-map">
+      <h2 className="ad-title">แผนที่สด</h2>
+      <MiniMap vehicles={vehicles} routes={routes} selectedId={selectedId} onSelect={setSelectedId} />
+      {selected ? <dl className="ad-facts ad-vehicle-info">
+        <dt>รถ</dt><dd>{selected.id}</dd>
+        <dt>สาย</dt><dd>{selectedRoute?.name ?? 'ไม่ทราบสาย'}</dd>
+        <dt>คนขับ</dt><dd>{selectedDriver?.username ?? '-'}</dd>
+        <dt>อัปเดตล่าสุด</dt><dd>{(selected.last_updated && formatActivityTime(selected.last_updated)) || '-'}</dd>
+      </dl> : <p className="ad-caption">แตะรถบนแผนที่เพื่อดูรายละเอียด</p>}
+    </section>
+
     <div className="ad-ov-grid">
       <section className="ad-card ad-ov-left">
-        <h2 className="ad-title">แผนที่สด</h2>
-        <MiniMap vehicles={vehicles} routes={routes} selectedId={selectedId} onSelect={setSelectedId} />
-        {selected ? <dl className="ad-facts ad-vehicle-info">
-          <dt>รถ</dt><dd>{selected.id}</dd>
-          <dt>สาย</dt><dd>{selectedRoute?.name ?? 'ไม่ทราบสาย'}</dd>
-          <dt>คนขับ</dt><dd>{selectedDriver?.username ?? '-'}</dd>
-          <dt>อัปเดตล่าสุด</dt><dd>{(selected.last_updated && formatActivityTime(selected.last_updated)) || '-'}</dd>
-        </dl> : <p className="ad-caption">แตะรถบนแผนที่เพื่อดูรายละเอียด</p>}
-      </section>
-      <section className="ad-card ad-ov-right">
         <h2 className="ad-title">รายสาย</h2>
         {routeRows.length === 0 ? <p className="ad-empty">ยังไม่มีสาย</p> : <ul className="ad-list">
           {routeRows.map(row => <li className="ad-row" key={row.routeId}>
@@ -125,6 +126,8 @@ export function OverviewPanel({ token, vehicles, routes, drivers, pendingCount, 
             <span className={`ad-pill ${row.ok ? 'ad-pill-active' : 'ad-pill-pending'}`}>{row.ok ? 'ปกติ' : 'ตรวจสอบ'}</span>
           </li>)}
         </ul>}
+      </section>
+      <section className="ad-card ad-ov-right">
         <OverviewVisits summary={summary} error={visitError} />
       </section>
     </div>
