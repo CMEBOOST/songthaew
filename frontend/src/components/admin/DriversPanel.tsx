@@ -97,7 +97,7 @@ export function DriversPanel({ token, vehicles, onUnauthorized, onChanged }: Pro
   if (mode !== null && !formStillValid(formDriverId, activeId)) closeForms()
 
   useEffect(() => {
-    if (mode !== null) formRef.current?.querySelector<HTMLElement>('select, input, button')?.focus()
+    if (mode !== null) formRef.current?.querySelector<HTMLElement>('select, input, button:not(.danger):not(:disabled)')?.focus()
   }, [mode])
 
   const select = (id: string) => {
