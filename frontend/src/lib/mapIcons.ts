@@ -8,12 +8,3 @@ export function vehicleIcon(color: string) {
     iconAnchor: [17, 17],
   })
 }
-
-export function endpointIcon(color: string, label: string) {
-  return divIcon({
-    className: 'endpoint-marker',
-    html: `<span style="background:${color}">${label}</span>`,
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
-  })
-}
