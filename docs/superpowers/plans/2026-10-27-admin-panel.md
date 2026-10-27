@@ -69,9 +69,9 @@
 
 **Interfaces:**
 - Consumes: `create_driver_account` (Task 1), `Storage.find_driver`
-- Produces: `auth.invalidate_account(account_id: str) -> None` (ลบเฉพาะบัญชีนั้นออกจาก `_account_cache`); `POST /api/auth/driver/register` ตอบ `{"driver_id","vehicle_id","route_id","status":"pending"}`; `POST /api/auth/driver` ตอบ 403 ด้วย detail `"บัญชีรอการอนุมัติจากผู้ดูแล"` (`pending`) หรือ `"บัญชีถูกระงับ: <เหตุผล>"` / `"บัญชีถูกระงับ"` (`inactive` ไม่มีเหตุผล) หลัง PIN ถูกต้อง
+- Produces: `auth.invalidate_account(account_id: str) -> None` (ลบเฉพาะบัญชีนั้นออกจาก `_account_cache`); `POST /api/auth/driver/register` ตอบ `{"driver_id","vehicle_id","route_id","status":"pending"}`; `POST /api/auth/driver` ตอบ 403 เป็น JSON `{"detail": ..., "code": ...}` หลัง PIN ถูกต้อง: `pending` → detail `"บัญชีรอการอนุมัติจากผู้ดูแล"`, code `account_pending`; `inactive` → detail `"บัญชีถูกระงับ: <เหตุผล>"` (หรือ `"บัญชีถูกระงับ"` ถ้าไม่มีเหตุผล), code `account_suspended` (ส่งด้วย `JSONResponse` ไม่ใช่ `HTTPException` เพราะต้องมีคีย์ `code`)
 
-- [ ] **Step 1: เขียนเทสต์ที่ล้มเหลว** (ทั้งโหมด JSON ผ่าน fixture `client` และ Supabase-fake): `test_register_creates_pending_account_and_claims_vehicle`, `test_pending_login_with_right_pin_is_403_with_message`, `test_pending_login_with_wrong_pin_is_401_like_unknown_user`, `test_suspended_login_shows_reason`, `test_403_for_pending_does_not_count_as_a_failed_login` (ล็อกอินซ้ำเกิน 5 ครั้งด้วย PIN ถูกต้องไม่โดน 429), `test_pending_account_token_is_refused` (สร้างโทเคนแล้วตั้ง `pending` → 401 จาก `/api/vehicles/.../status`), `test_invalidate_account_drops_only_that_entry`; ปรับเทสต์เดิมที่คาดว่าสมัครแล้ว `active`/`inactive` login เป็น 401
+- [ ] **Step 1: เขียนเทสต์ที่ล้มเหลว** (ทั้งโหมด JSON ผ่าน fixture `client` และ Supabase-fake): `test_register_creates_pending_account_and_claims_vehicle`, `test_pending_login_with_right_pin_is_403_with_message_and_code`, `test_pending_login_with_wrong_pin_is_401_like_unknown_user`, `test_suspended_login_shows_reason_and_code`, `test_403_for_pending_does_not_count_as_a_failed_login` (ล็อกอินซ้ำเกิน 5 ครั้งด้วย PIN ถูกต้องไม่โดน 429), `test_pending_account_token_is_refused` (สร้างโทเคนแล้วตั้ง `pending` → 401 จาก `/api/vehicles/.../status`), `test_invalidate_account_drops_only_that_entry`; ปรับเทสต์เดิมที่คาดว่าสมัครแล้ว `active`/`inactive` login เป็น 401
 - [ ] **Step 2: รันให้ล้มเหลว** `.venv/Scripts/python.exe -m pytest backend/tests/test_driver_approval_flow.py -q`
 - [ ] **Step 3: แก้ `register_driver`** ตั้ง `"status": "pending"` และ `"created_vehicle": new_vehicle is not None`; ตอบ `status` เพิ่ม
 - [ ] **Step 4: แก้ `driver_login`** ตรวจ PIN โดยไม่สนสถานะก่อน (PIN ผิด/ไม่พบ → 401 และนับ limiter เหมือนเดิม) แล้วค่อยตอบ 403 ตามสถานะ โดยไม่บันทึกความล้มเหลวและเรียก `reset` ตามเดิมเมื่อ PIN ถูก
@@ -167,13 +167,27 @@
 - [ ] **Step 3: `npm test`, `npm run build`, `npm run lint` ผ่าน**
 - [ ] **Step 4: Commit** `feat: redesign the admin overview with alerts, a live map and visitors`
 
-### Task 9: หน้าเข้าสู่ระบบ/สมัคร และเอกสาร
+### Task 9: หน้ารออนุมัติของคนขับและข้อความ login
 
-**Files:** Modify: `frontend/src/pages/LoginPage.tsx`, `docs/07-roadmap.md`, `docs/08-development-guide.md`, `docs/09-devlog.md` (รายการถัดไป ลงวันที่ 27 ตุลาคม 2026) · Test: `frontend/src/lib/loginMessages.test.ts` ถ้าแยกฟังก์ชัน
+**Files:**
+- Create: `frontend/src/lib/loginOutcome.ts`, `frontend/src/components/WaitingApproval.tsx`
+- Modify: `frontend/src/pages/LoginPage.tsx`, `frontend/src/App.css`
+- Test: `frontend/src/lib/loginOutcome.test.ts`
 
-**Interfaces:** Produces `loginFailureMessage(status: number, detail: unknown): string` ใน `frontend/src/lib/loginMessages.ts` — 403 ที่ detail เป็นสตริง → แสดง detail ตามนั้น; 429 → detail; อื่นๆ → ข้อความเดิม `Login ไม่สำเร็จ กรุณาตรวจสอบ Username และ PIN`
+**Interfaces:**
+- Produces ใน `loginOutcome.ts`: `type LoginOutcome = { kind: 'ok'; result: LoginResult } | { kind: 'pending' } | { kind: 'suspended'; message: string } | { kind: 'invalid' } | { kind: 'limited'; message: string } | { kind: 'error' }`; `LoginResult = { access_token: string; driver_id: string; vehicle_id: string | null; role: string; expires_in: number }`; `attemptLogin(username: string, pin: string): Promise<LoginOutcome>` (ใช้ `fetch` ไป `/api/auth/driver`; 200 → ok; 403 + `code==='account_pending'` → pending; 403 + `code==='account_suspended'` → suspended พร้อม `detail`; 401 → invalid; 429 → limited พร้อม `detail`; เครือข่ายล้ม/อื่นๆ → error); `nextAfterPoll(outcome: LoginOutcome): 'stay' | 'enter' | 'leave'` (`pending`/`limited`/`error` → stay, `ok` → enter, `invalid`/`suspended` → leave)
+- `WaitingApproval` props: `{ username: string; vehicleLabel: string; routeLabel: string; pin: string; onApproved: (result: LoginResult) => void; onLeave: (message: string) => void; onBack: () => void }`; ใช้ `attemptLogin` ทุก 30 วินาที (หยุดเมื่อ `document.hidden` และเมื่อ unmount; ตรวจทันทีเมื่อแท็บกลับมาแสดงหรือกดปุ่ม; กันเรียกซ้อน) ข้อความตามหัวข้อ "หน้ารออนุมัติ" ในสเปก; `onLeave` รับข้อความ: invalid → `"ไม่พบบัญชีนี้ อาจถูกปฏิเสธ ติดต่อผู้ดูแล"`, suspended → `message`
+- `LoginPage`: หลังสมัครสำเร็จ (ตอบ 201/200 พร้อม `status: 'pending'`) แสดง `WaitingApproval` ทันที โดยเก็บ username/PIN ใน state ของหน้าเท่านั้น; login ที่ได้ `pending` แสดง `WaitingApproval` เช่นกัน; `suspended`/`invalid`/`limited` แสดงเป็นข้อความแดงใต้ช่องเหมือนเดิม; ล้างค่า PIN จาก state เมื่อออกจากหน้ารอ
 
-- [ ] **Step 1: เทสต์ `loginFailureMessage`** → ล้มเหลว → **Step 2:** เขียนฟังก์ชัน; แก้ `LoginPage`: หลังสมัครสำเร็จไม่ตั้ง PIN ลงช่องและไม่พาเข้าระบบ แสดง "สมัครแล้ว รอผู้ดูแลอนุมัติ จึงจะเข้าสู่ระบบได้"
-- [ ] **Step 3: เอกสาร:** devlog (ตัดสินใจของสเปกข้อ 1–19, ที่ได้เรียนรู้), dev guide (สถานะบัญชี, `ADMIN_LOG_RETENTION_DAYS`, ต้องรัน `004_admin_panel.sql` ใน Supabase ก่อนใช้, หน้า admin ใหม่), roadmap (ข้อจำกัด: ไม่มีแจ้งเตือน admin, คนค้าง pending ถือรหัสรถ, สมัครรัวยึดรหัสรถได้ทางทฤษฎี, แคช 30 วินาทีเมื่อรันหลายโปรเซส, PIN ใหม่ไม่เพิกถอนโทเคนเก่า, ควรมี admin สำรอง; เฟส 2 = CRUD รถ/สาย)
-- [ ] **Step 4: ชุดเต็ม** `.venv/Scripts/python.exe -m pytest backend -q`; ใน `frontend/`: `npm test`, `npm run build`, `npm run lint` → ผ่าน
-- [ ] **Step 5: Commit** `feat: show the approval wait on login and document the admin panel`
+- [ ] **Step 1: เทสต์ที่ล้มเหลว** (`vi.stubGlobal('fetch', ...)`): `attemptLogin` ทุกสาขา (200, 403 pending, 403 suspended พร้อม/ไม่มีเหตุผลใน detail, 401, 429, fetch ล้ม, 403 ที่ไม่มี code → error); `nextAfterPoll` ทุก kind
+- [ ] **Step 2: ล้มเหลว → Step 3:** เขียน `loginOutcome.ts`, `WaitingApproval.tsx`, แก้ `LoginPage` (ดึงโค้ดล็อกอิน/สมัครเดิมให้ใช้ `attemptLogin`; ข้อความ login ผิดเดิม `Login ไม่สำเร็จ กรุณาตรวจสอบ Username และ PIN` คงไว้สำหรับ invalid/error)
+- [ ] **Step 4: ตรวจ** `npm test`, `npm run build`, `npm run lint` ผ่าน
+- [ ] **Step 5: Commit** `feat: show a waiting screen to drivers pending approval`
+
+### Task 10: เอกสาร
+
+**Files:** Modify: `docs/07-roadmap.md`, `docs/08-development-guide.md`, `docs/09-devlog.md` (รายการถัดไป ลงวันที่ 27 ตุลาคม 2026)
+
+- [ ] **Step 1: เขียนเอกสาร:** devlog (การตัดสินใจของสเปกข้อ 1–19, หน้าเดียวสำหรับคนขับที่รออนุมัติ และเหตุผลที่ไม่ทำหน้าอื่น, สิ่งที่ได้เรียนรู้), dev guide (สถานะบัญชี, `ADMIN_LOG_RETENTION_DAYS`, ต้องรัน `004_admin_panel.sql` ใน Supabase ก่อนใช้, หน้า admin ใหม่, คนขับรอที่หน้ารออนุมัติและการตรวจซ้ำทุก 30 วินาที), roadmap (ข้อจำกัด: ไม่มีแจ้งเตือน admin, คนค้าง pending ถือรหัสรถ, สมัครรัวยึดรหัสรถได้ทางทฤษฎี, แคช 30 วินาทีเมื่อรันหลายโปรเซส, PIN ใหม่ไม่เพิกถอนโทเคนเก่า, หน้ารอเก็บ PIN ในหน่วยความจำของแท็บ, ควรมี admin สำรอง; เฟส 2 = CRUD รถ/สาย)
+- [ ] **Step 2: ชุดเต็ม** `.venv/Scripts/python.exe -m pytest backend -q`; ใน `frontend/`: `npm test`, `npm run build`, `npm run lint` → ผ่าน
+- [ ] **Step 3: Commit** `docs: describe the admin panel and driver approval`
