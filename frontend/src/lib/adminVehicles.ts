@@ -58,3 +58,9 @@ export function vehicleStillValid(formVehicleId: string | null, selectedId: stri
 
 export const disabledNotice = (id: string) => `ปิดใช้รถ ${id} แล้ว`
 export const enabledNotice = (id: string) => `เปิดใช้รถ ${id} อีกครั้ง`
+
+// Keep the selection if it is still listed, otherwise the first visible vehicle.
+export function resolveVehicleSelection(vehicles: AdminVehicle[], selectedId: string | null): string | null {
+  if (selectedId && vehicles.some(v => v.id === selectedId)) return selectedId
+  return vehicles[0]?.id ?? null
+}

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   countVehicles, disableConfirmText, disableVehicle, disabledNotice, enableVehicle, enabledNotice, fetchAdminVehicles,
-  filterVehicles, vehicleBadge, vehicleStillValid,
+  filterVehicles, resolveVehicleSelection, vehicleBadge, vehicleStillValid,
 } from './adminVehicles'
 import type { AdminVehicle } from './adminVehicles'
 import { AdminError } from './adminDrivers'
@@ -107,4 +107,14 @@ describe('confirm text and notices', () => {
     expect(disabledNotice('M-01')).toBe('ปิดใช้รถ M-01 แล้ว')
     expect(enabledNotice('M-01')).toBe('เปิดใช้รถ M-01 อีกครั้ง')
   })
+})
+
+describe('resolveVehicleSelection', () => {
+  const list = [mk('A'), mk('B')]
+  it('keeps a selection that is still visible', () => { expect(resolveVehicleSelection(list, 'B')).toBe('B') })
+  it('falls back to the first visible vehicle when the selection is hidden or gone', () => {
+    expect(resolveVehicleSelection(list, 'Z')).toBe('A')
+    expect(resolveVehicleSelection(list, null)).toBe('A')
+  })
+  it('is null for an empty list', () => { expect(resolveVehicleSelection([], 'A')).toBeNull() })
 })
