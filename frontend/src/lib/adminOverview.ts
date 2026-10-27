@@ -72,3 +72,55 @@ export function routeSummary(routes: RouteData[], vehicles: Vehicle[]) {
     }
   })
 }
+
+const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.']
+const pad = (n: number) => String(n).padStart(2, '0')
+
+// Local HH:MM, or '' for an invalid timestamp.
+export function formatClock(value: string | number | Date): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+// HH:MM for today, '25 ต.ค. 14:20' for other days.
+export function formatActivityTime(iso: string, now: number = Date.now()): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const today = new Date(now)
+  const sameDay = date.getFullYear() === today.getFullYear() && date.getMonth() === today.getMonth() && date.getDate() === today.getDate()
+  return sameDay ? formatClock(date) : `${date.getDate()} ${MONTHS[date.getMonth()]} ${formatClock(date)}`
+}
+
+export function statusPill(alerts: Alert[]): { label: string; tone: 'ok' | 'warn' } {
+  return alerts.some(a => a.severity === 'high') ? { label: 'มีรถขาดสัญญาณ', tone: 'warn' } : { label: 'ระบบปกติ', tone: 'ok' }
+}
+
+export function sliceDays<T>(daily: T[], range: 7 | 14): T[] {
+  return daily.slice(-range)
+}
+
+export function overviewStats(input: { vehicles: Vehicle[]; visitorsToday: number; pendingCount: number; newReportCount: number }) {
+  const running = input.vehicles.filter(v => v.status === 'running').length
+  const stale = input.vehicles.filter(isStale).length
+  return {
+    running: { value: `${running}/${input.vehicles.length}`, sub: stale === 0 ? 'ครบทุกคัน' : `ขาดสัญญาณ ${stale} คัน` },
+    visitors: input.visitorsToday,
+    pending: input.pendingCount,
+    reports: input.newReportCount,
+  }
+}
+
+export function trendText(percent: number | null): string {
+  if (percent === null) return ''
+  if (percent === 0) return '0% จากสัปดาห์ก่อน'
+  return `${percent > 0 ? '▲' : '▼'} ${Math.abs(percent)}% จากสัปดาห์ก่อน`
+}
+
+function shortDay(day: string): string {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(day)
+  return match ? `${Number(match[2])} ${MONTHS[Number(match[1]) - 1] ?? ''}`.trim() : day
+}
+
+export function visitSummaryText(daily: VisitDay[]): string {
+  return `ผู้เข้าชมรายวัน: ${daily.map(d => `${shortDay(d.day)} ${d.visitors} คน`).join(', ')}`
+}

@@ -4,6 +4,7 @@ import { useLogout } from '../hooks/useLogout'
 import { ReportsPanel } from '../components/ReportsPanel'
 import { AdminShell } from '../components/admin/AdminShell'
 import { DriversPanel } from '../components/admin/DriversPanel'
+import { OverviewPanel } from '../components/admin/OverviewPanel'
 import { RoutesList, VehiclesList } from '../components/admin/ReadOnlyLists'
 import { loadSession } from '../lib/session'
 import { closeReport, fetchReports, ReportError, type Report } from '../lib/reports'
@@ -79,7 +80,7 @@ export default function AdminPage() {
   const live = <section className="ad-card"><div className="panel-heading"><div><p className="eyebrow">LIVE MONITOR</p><h2 className="ad-title">สถานะรถ</h2></div><span className={`status-badge ${error ? 'status-error' : 'status-running'}`}>{error ? 'ขัดข้อง' : 'เชื่อมต่อแล้ว'}</span></div>{error && <p className="error">{error}</p>}<div className="vehicle-list">{vehicles.map(vehicle => { const state = vehicle.connection_state || 'demo'; const label = state === 'online' ? 'ออนไลน์' : state === 'stale' ? 'สัญญาณล่าสุด' : state === 'stopped' ? 'หยุดเดินรถ' : vehicle.status === 'offline' ? 'ออฟไลน์' : 'จำลอง'; return <div className="vehicle-row" key={vehicle.id}><div><b>{vehicle.id}</b><small>{routes.find(route => route.id === vehicle.route_id)?.name || 'ไม่ทราบสาย'}</small></div><span className={`status-badge status-${state}`}>{label}</span><span className="direction-label">{vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'}</span></div> })}</div></section>
 
   return <AdminShell page={page} onNavigate={setPage} badges={{ drivers: pendingCount, reports: newCount }} onLogout={() => logout()}>
-    {page === 'home' && <section className="ad-card"><h2 className="ad-title">ภาพรวม</h2><p className="ad-empty">ภาพรวมจะแสดงที่นี่</p></section>}
+    {page === 'home' && <OverviewPanel token={loadSession()?.token ?? ''} vehicles={vehicles} routes={routes} drivers={drivers} pendingCount={pendingCount} newReportCount={newCount} onNavigate={next => setPage(next)} onUnauthorized={() => logout(EXPIRED)} />}
     {page === 'live' && live}
     {page === 'drivers' && <DriversPanel token={loadSession()?.token ?? ''} vehicles={vehicles} onUnauthorized={() => logout(EXPIRED)} onChanged={refreshDrivers} />}
     {page === 'vehicles' && <VehiclesList vehicles={vehicles} routes={routes} drivers={drivers} />}

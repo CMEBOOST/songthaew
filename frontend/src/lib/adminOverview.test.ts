@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildAlerts, routeSummary, visitTrend } from './adminOverview'
+import { buildAlerts, formatActivityTime, formatClock, overviewStats, sliceDays, statusPill, trendText, visitSummaryText, routeSummary, visitTrend } from './adminOverview'
 import type { RouteData, Vehicle } from '../types'
 
 const NOW = Date.parse('2026-10-27T10:00:00Z')
@@ -81,5 +81,73 @@ describe('routeSummary', () => {
   it('does not count an offline stale vehicle as a problem', () => {
     expect(routeSummary(routes, [veh({ id: 'a', status: 'offline', connection_state: 'stale' })])[0])
       .toMatchObject({ total: 1, running: 0, stale: 0, ok: true })
+  })
+})
+
+describe('formatClock / formatActivityTime', () => {
+  const at = (h: number, m: number, d = 27) => new Date(2026, 9, d, h, m).toISOString()
+  const now = new Date(2026, 9, 27, 18, 0).getTime()
+  it('formats HH:MM with zero padding', () => {
+    expect(formatClock(new Date(2026, 9, 27, 9, 5).getTime())).toBe('09:05')
+  })
+  it('returns empty for invalid input', () => {
+    expect(formatClock('nope')).toBe('')
+    expect(formatActivityTime('nope', now)).toBe('')
+  })
+  it('shows only the time for today', () => {
+    expect(formatActivityTime(at(14, 20), now)).toBe('14:20')
+  })
+  it('adds the date when not today', () => {
+    expect(formatActivityTime(at(14, 20, 25), now)).toBe('25 ต.ค. 14:20')
+  })
+})
+
+describe('statusPill', () => {
+  const base = { id: 'x', title: '', detail: '', action: { label: '', page: 'home' as const } }
+  it('is normal without high alerts', () => {
+    expect(statusPill([])).toEqual({ label: 'ระบบปกติ', tone: 'ok' })
+    expect(statusPill([{ ...base, severity: 'medium' }])).toEqual({ label: 'ระบบปกติ', tone: 'ok' })
+  })
+  it('warns on a high alert', () => {
+    expect(statusPill([{ ...base, severity: 'high' }])).toEqual({ label: 'มีรถขาดสัญญาณ', tone: 'warn' })
+  })
+})
+
+describe('sliceDays', () => {
+  const days = Array.from({ length: 14 }, (_, i) => ({ day: `d${i}`, visitors: i, visits: i }))
+  it('takes the last N days', () => {
+    expect(sliceDays(days, 7).map(d => d.day)).toEqual(['d7', 'd8', 'd9', 'd10', 'd11', 'd12', 'd13'])
+    expect(sliceDays(days, 14)).toHaveLength(14)
+    expect(sliceDays(days.slice(0, 3), 7)).toHaveLength(3)
+  })
+})
+
+describe('overviewStats', () => {
+  const vehicles = [veh({ id: 'a' }), veh({ id: 'b', connection_state: 'stale' }), veh({ id: 'c', status: 'offline' })]
+  it('summarises running vehicles and stale count', () => {
+    const s = overviewStats({ vehicles, visitorsToday: 12, pendingCount: 2, newReportCount: 3 })
+    expect(s.running).toEqual({ value: '2/3', sub: 'ขาดสัญญาณ 1 คัน' })
+    expect(s.visitors).toBe(12)
+    expect(s.pending).toBe(2)
+    expect(s.reports).toBe(3)
+  })
+  it('says all vehicles are fine', () => {
+    expect(overviewStats({ vehicles: [veh({ id: 'a' })], visitorsToday: 0, pendingCount: 0, newReportCount: 0 }).running).toEqual({ value: '1/1', sub: 'ครบทุกคัน' })
+  })
+})
+
+describe('trendText', () => {
+  it('formats up, down, flat and unknown', () => {
+    expect(trendText(50)).toBe('▲ 50% จากสัปดาห์ก่อน')
+    expect(trendText(-20)).toBe('▼ 20% จากสัปดาห์ก่อน')
+    expect(trendText(0)).toBe('0% จากสัปดาห์ก่อน')
+    expect(trendText(null)).toBe('')
+  })
+})
+
+describe('visitSummaryText', () => {
+  it('lists each day for screen readers', () => {
+    const t = visitSummaryText([{ day: '2026-10-26', visitors: 3, visits: 5 }, { day: '2026-10-27', visitors: 4, visits: 6 }])
+    expect(t).toBe('ผู้เข้าชมรายวัน: 26 ต.ค. 3 คน, 27 ต.ค. 4 คน')
   })
 })
