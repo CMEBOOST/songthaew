@@ -146,16 +146,23 @@ class Storage:
     def get_route(self, route_id: str) -> dict[str, Any] | None:
         return next((route for route in self.list_routes() if route["id"] == route_id), None)
 
-    def list_vehicles(self) -> list[dict[str, Any]]:
+    def list_vehicles(self, include_disabled: bool = True) -> list[dict[str, Any]]:
+        """All vehicles; include_disabled=False leaves out those an admin switched off.
+
+        The filter runs here, not in the query, so a database without the disabled column keeps working.
+        """
         if self.client is None:
-            return self._read_json()["vehicles"]
-        rows = self.client.table("vehicles").select("*").execute().data or []
-        return [self._vehicle_from_row(row) for row in rows]
+            vehicles = [self._vehicle_with_flag(item) for item in self._read_json()["vehicles"]]
+        else:
+            rows = self.client.table("vehicles").select("*").execute().data or []
+            vehicles = [self._vehicle_from_row(row) for row in rows]
+        return vehicles if include_disabled else [item for item in vehicles if not item["disabled"]]
 
     def get_vehicle(self, vehicle_id: str) -> dict[str, Any] | None:
         """One vehicle by exact id, without reading the others."""
         if self.client is None:
-            return next((item for item in self._read_json()["vehicles"] if item["id"] == vehicle_id), None)
+            found = next((item for item in self._read_json()["vehicles"] if item["id"] == vehicle_id), None)
+            return self._vehicle_with_flag(found) if found is not None else None
         if "\x00" in vehicle_id:
             return None
         rows = self.client.table("vehicles").select("*").eq("id", vehicle_id).limit(1).execute().data
@@ -513,7 +520,7 @@ class Storage:
                 vehicle = next((v for v in data["vehicles"] if v["id"] == vehicle_id), None) if vehicle_id else None
                 location = (vehicle or {}).get("location") or {}
                 deleted = bool(
-                    vehicle is not None and item.get("created_vehicle")
+                    vehicle is not None and item.get("created_vehicle") and not vehicle.get("disabled")
                     and location.get("latitude") is None and location.get("longitude") is None
                 )
                 if deleted:
@@ -530,7 +537,7 @@ class Storage:
         account = rows[0]
         if (account.get("status") or "active") != "pending":
             raise StorageConflict("status")
-        owned = self.client.table("vehicles").select("id,current_latitude,current_longitude").eq("account_id", normalised).limit(1).execute().data
+        owned = self.client.table("vehicles").select("*").eq("account_id", normalised).limit(1).execute().data
         vehicle = owned[0] if owned else None
         if vehicle is not None:
             # The foreign key also does this (on delete set null); doing it first keeps both stores alike.
@@ -551,7 +558,7 @@ class Storage:
     def _delete_abandoned_vehicle(self, vehicle: dict[str, Any]) -> bool:
         """Delete an unowned vehicle row without position, trip or history (Supabase only); True when it was removed."""
         try:
-            if vehicle.get("status", "offline") != "offline" or not self._vehicle_is_unused(vehicle):
+            if vehicle.get("status", "offline") != "offline" or vehicle.get("disabled") or not self._vehicle_is_unused(vehicle):
                 return False
             # Only if still unclaimed: a vehicle someone else linked in the meantime must survive.
             removed = self.client.table("vehicles").delete().eq("id", vehicle["id"]).is_("account_id", "null").execute()
@@ -572,8 +579,8 @@ class Storage:
     def assign_vehicle(self, account_id: str, vehicle_id: str) -> str:
         """Give an account the vehicle (matched ignoring case) and free the one it had; returns the vehicle's real id.
 
-        Raises LookupError when the account or the vehicle does not exist and StorageConflict("vehicle")
-        when another account owns the vehicle.
+        Raises LookupError when the account or the vehicle does not exist, StorageConflict("vehicle")
+        when another account owns the vehicle and StorageConflict("disabled") when the vehicle is switched off.
         """
         if self.client is None:
             with self._file_lock:
@@ -584,6 +591,8 @@ class Storage:
                 vehicle = next((v for v in data["vehicles"] if v["id"].lower() == vehicle_id.lower()), None)
                 if vehicle is None:
                     raise LookupError("vehicle")
+                if vehicle.get("disabled") and (item.get("vehicle_id") or "").lower() != vehicle["id"].lower():
+                    raise StorageConflict("disabled")
                 if any(d is not item and (d.get("vehicle_id") or "").lower() == vehicle["id"].lower() for d in data["drivers"]):
                     raise StorageConflict("vehicle")
                 previous_id = item.get("vehicle_id")
@@ -596,7 +605,7 @@ class Storage:
                         old = next((v for v in data["vehicles"] if v["id"] == previous_id), None)
                         location = (old or {}).get("location") or {}
                         if (
-                            old is not None and old.get("status", "offline") == "offline"  # a running one is stopped by the caller first
+                            old is not None and old.get("status", "offline") == "offline" and not old.get("disabled")  # a running one is stopped by the caller first
                             and location.get("latitude") is None and location.get("longitude") is None
                             and not any((d.get("vehicle_id") or "").lower() == previous_id.lower() for d in data["drivers"])
                         ):
@@ -609,15 +618,17 @@ class Storage:
         if normalised is None or not self.client.table("accounts").select("id").eq("id", normalised).limit(1).execute().data:
             raise LookupError("account")
         pattern = exact_ilike(vehicle_id)
-        rows = self.client.table("vehicles").select("id,account_id").ilike("id", pattern).limit(1).execute().data if pattern is not None else []
+        rows = self.client.table("vehicles").select("*").ilike("id", pattern).limit(1).execute().data if pattern is not None else []
         if not rows:
             raise LookupError("vehicle")
         target = rows[0]
+        if target.get("account_id") is not None and str(target["account_id"]) == normalised:
+            return target["id"]
+        if target.get("disabled"):
+            raise StorageConflict("disabled")
         if target.get("account_id") is not None:
-            if str(target["account_id"]) == normalised:
-                return target["id"]
             raise StorageConflict("vehicle")
-        previous = self.client.table("vehicles").select("id,status,current_latitude,current_longitude").eq("account_id", normalised).execute().data or []
+        previous = self.client.table("vehicles").select("*").eq("account_id", normalised).execute().data or []
         owner = self.client.table("accounts").select("created_vehicle").eq("id", normalised).limit(1).execute().data
         was_created = bool(owner and owner[0].get("created_vehicle"))
         self.client.table("vehicles").update({"account_id": None}).eq("account_id", normalised).execute()
@@ -727,14 +738,79 @@ class Storage:
 
     def update_vehicle(self, vehicle: dict[str, Any]) -> None:
         if self.client is None:
-            data = self._read_json()
-            for index, current in enumerate(data["vehicles"]):
-                if current["id"] == vehicle["id"]:
-                    data["vehicles"][index] = vehicle
-                    break
-            self._write_json(data)
+            with self._file_lock:
+                data = self._read_json()
+                for index, current in enumerate(data["vehicles"]):
+                    if current["id"] == vehicle["id"]:
+                        # A vehicle object read earlier must never switch a vehicle back on (or off): keep the stored flag.
+                        replacement = {key: value for key, value in vehicle.items() if key not in ("disabled", "disabled_at")}
+                        for key in ("disabled", "disabled_at"):
+                            if key in current:
+                                replacement[key] = current[key]
+                        data["vehicles"][index] = replacement
+                        break
+                self._write_json(data)
             return
         self.client.table("vehicles").update(self._vehicle_to_row(vehicle)).eq("id", vehicle["id"]).execute()
+
+    def set_vehicle_disabled(self, vehicle_id: str, disabled: bool, *, expected: bool) -> bool:
+        """Switch a vehicle off or on, only if it is currently `expected`; False when it is not or does not exist."""
+        disabled_at = datetime.now(timezone.utc).isoformat() if disabled else None
+        if self.client is None:
+            with self._file_lock:
+                data = self._read_json()
+                for item in data["vehicles"]:
+                    if item["id"] == vehicle_id:
+                        if bool(item.get("disabled")) != expected:
+                            return False
+                        item["disabled"] = disabled
+                        item["disabled_at"] = disabled_at
+                        self._write_json(data)
+                        return True
+            return False
+        if "\x00" in vehicle_id:
+            return False
+        rows = self.client.table("vehicles").select("*").eq("id", vehicle_id).limit(1).execute().data
+        if not rows:
+            return False
+        if "disabled" not in rows[0]:
+            raise RuntimeError("The vehicles.disabled column is missing; run migration 005_vehicle_disable.sql")
+        try:
+            changed = self.client.table("vehicles").update(
+                {"disabled": disabled, "disabled_at": disabled_at}
+            ).eq("id", vehicle_id).eq("disabled", expected).execute()
+        except Exception as error:
+            if getattr(error, "code", None) == "42703" or "disabled" in str(error):
+                raise RuntimeError("The vehicles.disabled column is missing; run migration 005_vehicle_disable.sql") from error
+            raise
+        return bool(changed.data)
+
+    def list_vehicles_with_drivers(self) -> list[dict[str, Any]]:
+        """Every vehicle with the account linked to it (any status) as {"id","username","status"}, or None."""
+        if self.client is None:
+            data = self._read_json()
+            owners = {(d.get("vehicle_id") or "").lower(): d for d in data["drivers"] if d.get("vehicle_id")}
+            result = []
+            for item in data["vehicles"]:
+                owner = owners.get(item["id"].lower())
+                driver = (
+                    {"id": str(owner["id"]), "username": owner["username"], "status": owner.get("status", "active")}
+                    if owner is not None else None
+                )
+                result.append({**self._vehicle_with_flag(item), "driver": driver})
+            return result
+        rows = self.client.table("vehicles").select("*").execute().data or []
+        accounts = self.client.table("accounts").select("id,username,status").execute().data or []
+        by_id = {str(a["id"]): a for a in accounts}
+        result = []
+        for row in rows:
+            owner = by_id.get(str(row["account_id"])) if row.get("account_id") else None
+            driver = (
+                {"id": str(owner["id"]), "username": owner["username"], "status": owner.get("status") or "active"}
+                if owner is not None else None
+            )
+            result.append({**self._vehicle_from_row(row), "driver": driver})
+        return result
 
     def start_trip(self, vehicle_id: str, driver_id: str) -> str | None:
         """Return the vehicle's running trip, opening one for the account if none exists.
@@ -1156,7 +1232,14 @@ class Storage:
             "location": location,
             "last_updated": row.get("last_seen_at"),
             "status_changed_at": row.get("status_changed_at"),
+            "disabled": bool(row.get("disabled")),
+            "disabled_at": row.get("disabled_at"),
         }
+
+    @staticmethod
+    def _vehicle_with_flag(vehicle: dict[str, Any]) -> dict[str, Any]:
+        """A JSON-mode vehicle with disabled/disabled_at filled in (vehicles stored before the flag have neither)."""
+        return {**vehicle, "disabled": bool(vehicle.get("disabled")), "disabled_at": vehicle.get("disabled_at")}
 
     @staticmethod
     def _vehicle_to_row(vehicle: dict[str, Any]) -> dict[str, Any]:
