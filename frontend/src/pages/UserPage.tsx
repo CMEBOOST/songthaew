@@ -42,7 +42,7 @@ export default function UserPage() {
   const [reportOpen, setReportOpen] = useState(false)
   const geometries = useRouteGeometries(routes)
   const landmarks = useLandmarks()
-  const [landmarksOn, setLandmarksOn] = useState(true)
+  const [landmarksOn, setLandmarksOn] = useState(false)
   const visibleRoutes = useMemo(() => routes.filter(route => !selected || route.id === selected).filter(route => !search || `${route.name} ${route.label}`.toLowerCase().includes(search.toLowerCase())), [routes, search, selected])
   const allPoints = useMemo(() => visibleRoutes.flatMap(route => {
     const geometry = geometries[route.id]
