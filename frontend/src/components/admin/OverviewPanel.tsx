@@ -26,7 +26,7 @@ export function OverviewPanel({ token, vehicles, routes, drivers, pendingCount, 
   const [log, setLog] = useState<ActivityEntry[] | null>(null)
   const [logError, setLogError] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [updatedAt, setUpdatedAt] = useState(() => Date.now())
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null)
   const unauthorized = useRef(onUnauthorized)
   useEffect(() => { unauthorized.current = onUnauthorized }, [onUnauthorized])
 
@@ -49,6 +49,7 @@ export function OverviewPanel({ token, vehicles, routes, drivers, pendingCount, 
         if (cancelled) return
         setLog(next)
         setLogError('')
+        setUpdatedAt(Date.now())
       }).catch(err => {
         if (cancelled) return
         if (err instanceof AdminError && err.status === 401) { unauthorized.current(); return }
@@ -57,7 +58,10 @@ export function OverviewPanel({ token, vehicles, routes, drivers, pendingCount, 
     }
     load()
     const timer = window.setInterval(load, 60000)
-    return () => { cancelled = true; window.clearInterval(timer) }
+    // A tab that was hidden at mount (or skipped ticks while hidden) loads as soon as it is shown.
+    const onVisible = () => { if (!document.hidden) load() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
   }, [token])
 
   const alerts = buildAlerts({ vehicles, pendingCount, newReportCount })
@@ -78,7 +82,7 @@ export function OverviewPanel({ token, vehicles, routes, drivers, pendingCount, 
 
   return <div className="ad-overview">
     <div className="ad-ov-head">
-      <div className="ad-page-head"><h1 className="ad-page-title">ภาพรวม</h1><p className="ad-page-sub">อัปเดตล่าสุด {formatClock(updatedAt)}</p></div>
+      <div className="ad-page-head"><h1 className="ad-page-title">ภาพรวม</h1><p className="ad-page-sub">อัปเดตล่าสุด {updatedAt === null ? '–' : formatClock(updatedAt)}</p></div>
       <span className={`ad-status ad-status-${pill.tone}`}>{pill.label}</span>
     </div>
 
@@ -88,7 +92,7 @@ export function OverviewPanel({ token, vehicles, routes, drivers, pendingCount, 
       <div className="ad-stat"><span className="ad-stat-label">รออนุมัติ</span><strong>{stats.pending}</strong><small>คนขับ</small></div>
       <div className="ad-stat"><span className="ad-stat-label">เรื่องใหม่</span><strong>{stats.reports}</strong><small>ยังไม่ตรวจ</small></div>
     </div>
-    <p className="ad-caption">เทียบผลรวมรายวัน 7 วันล่าสุดกับ 7 วันก่อนหน้า</p>
+    {trend && <p className="ad-caption">เทียบผลรวมรายวัน 7 วันล่าสุดกับ 7 วันก่อนหน้า</p>}
 
     <section className="ad-card">
       <h2 className="ad-title">ต้องทำตอนนี้</h2>
@@ -108,7 +112,7 @@ export function OverviewPanel({ token, vehicles, routes, drivers, pendingCount, 
           <dt>รถ</dt><dd>{selected.id}</dd>
           <dt>สาย</dt><dd>{selectedRoute?.name ?? 'ไม่ทราบสาย'}</dd>
           <dt>คนขับ</dt><dd>{selectedDriver?.username ?? '-'}</dd>
-          <dt>อัปเดตล่าสุด</dt><dd>{(selected.last_updated && formatClock(selected.last_updated)) || '-'}</dd>
+          <dt>อัปเดตล่าสุด</dt><dd>{(selected.last_updated && formatActivityTime(selected.last_updated)) || '-'}</dd>
         </dl> : <p className="ad-caption">แตะรถบนแผนที่เพื่อดูรายละเอียด</p>}
       </section>
       <section className="ad-card ad-ov-right">

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { barHeights, type VisitSummary } from '../../lib/adminVisits'
-import { sliceDays, visitSummaryText } from '../../lib/adminOverview'
+import { rangeTotal, sliceDays, visitSummaryText } from '../../lib/adminOverview'
 
 type Props = { summary: VisitSummary | null; error: string }
 
@@ -16,6 +16,7 @@ export function OverviewVisits({ summary, error }: Props) {
     body = <>
       {error && <p className="error ad-error">{error}</p>}
       <p className="ad-visit-today"><strong>{summary.today.visitors}</strong> <span>คนวันนี้</span></p>
+      <p className="ad-caption">รวม {range} วัน: {rangeTotal(days)} คน (ผลรวมรายวัน)</p>
       <div className="ad-pills" role="group" aria-label="ช่วงเวลา">
         {([7, 14] as const).map(value => <button key={value} type="button" className={`ad-filter ad-range${range === value ? ' active' : ''}`} aria-pressed={range === value} onClick={() => setRange(value)}>{value} วัน</button>)}
       </div>

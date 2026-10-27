@@ -103,7 +103,7 @@ export function overviewStats(input: { vehicles: Vehicle[]; visitorsToday: numbe
   const running = input.vehicles.filter(v => v.status === 'running').length
   const stale = input.vehicles.filter(isStale).length
   return {
-    running: { value: `${running}/${input.vehicles.length}`, sub: stale === 0 ? 'ครบทุกคัน' : `ขาดสัญญาณ ${stale} คัน` },
+    running: { value: `${running}/${input.vehicles.length}`, sub: input.vehicles.length === 0 ? 'ยังไม่มีรถ' : stale === 0 ? 'ครบทุกคัน' : `ขาดสัญญาณ ${stale} คัน` },
     visitors: input.visitorsToday,
     pending: input.pendingCount,
     reports: input.newReportCount,
@@ -123,4 +123,8 @@ function shortDay(day: string): string {
 
 export function visitSummaryText(daily: VisitDay[]): string {
   return `ผู้เข้าชมรายวัน: ${daily.map(d => `${shortDay(d.day)} ${d.visitors} คน`).join(', ')}`
+}
+
+export function rangeTotal(days: VisitDay[]): number {
+  return days.reduce((total, d) => total + d.visitors, 0)
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildAlerts, formatActivityTime, formatClock, overviewStats, sliceDays, statusPill, trendText, visitSummaryText, routeSummary, visitTrend } from './adminOverview'
+import { rangeTotal, buildAlerts, formatActivityTime, formatClock, overviewStats, sliceDays, statusPill, trendText, visitSummaryText, routeSummary, visitTrend } from './adminOverview'
 import type { RouteData, Vehicle } from '../types'
 
 const NOW = Date.parse('2026-10-27T10:00:00Z')
@@ -149,5 +149,32 @@ describe('visitSummaryText', () => {
   it('lists each day for screen readers', () => {
     const t = visitSummaryText([{ day: '2026-10-26', visitors: 3, visits: 5 }, { day: '2026-10-27', visitors: 4, visits: 6 }])
     expect(t).toBe('ผู้เข้าชมรายวัน: 26 ต.ค. 3 คน, 27 ต.ค. 4 คน')
+  })
+})
+
+describe('rangeTotal', () => {
+  const d = (n: number) => ({ day: 'x', visitors: n, visits: n })
+  it('sums daily visitors', () => {
+    expect(rangeTotal([d(1), d(2), d(3)])).toBe(6)
+    expect(rangeTotal([])).toBe(0)
+  })
+})
+
+describe('edge cases', () => {
+  it('formatActivityTime: yesterday 23:59 vs today 00:01', () => {
+    const now = new Date(2026, 9, 27, 0, 30).getTime()
+    expect(formatActivityTime(new Date(2026, 9, 26, 23, 59).toISOString(), now)).toBe('26 ต.ค. 23:59')
+    expect(formatActivityTime(new Date(2026, 9, 27, 0, 1).toISOString(), now)).toBe('00:01')
+  })
+  it('formatActivityTime: same day and month in another year shows the date', () => {
+    const now = new Date(2026, 9, 27, 12, 0).getTime()
+    expect(formatActivityTime(new Date(2025, 9, 27, 9, 5).toISOString(), now)).toBe('27 ต.ค. 09:05')
+  })
+  it('overviewStats with no vehicles', () => {
+    expect(overviewStats({ vehicles: [], visitorsToday: 0, pendingCount: 0, newReportCount: 0 }).running).toEqual({ value: '0/0', sub: 'ยังไม่มีรถ' })
+  })
+  it('visitSummaryText handles empty and malformed days', () => {
+    expect(visitSummaryText([])).toBe('ผู้เข้าชมรายวัน: ')
+    expect(visitSummaryText([{ day: 'bad', visitors: 2, visits: 2 }, { day: '2026-13-05', visitors: 1, visits: 1 }])).toBe('ผู้เข้าชมรายวัน: bad 2 คน, 5 1 คน')
   })
 })

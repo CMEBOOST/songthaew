@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { MapContainer, Marker, TileLayer, useMap } from 'react-leaflet'
 import { MapViewport, RouteGeometry } from '../map'
 import { useRouteGeometries } from '../../hooks/useRouteGeometries'
@@ -8,13 +8,15 @@ import type { Point, RouteData, Vehicle } from '../../types'
 // On touch screens one finger must scroll the page, so map dragging is off there; pinching (two fingers) still pans and zooms.
 const isTouch = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
 
-function FocusVehicle({ position }: { position: Point | null }) {
+// Re-centres only when the selected vehicle changes, never on a location poll, so it does not fight the user's pan or pinch.
+function FocusVehicle({ id, position }: { id: string | null; position: Point | null }) {
   const map = useMap()
-  const lat = position?.[0]
-  const lon = position?.[1]
+  const latest = useRef(position)
+  useEffect(() => { latest.current = position })
   useEffect(() => {
-    if (lat !== undefined && lon !== undefined) map.setView([lat, lon], Math.max(map.getZoom(), 14), { animate: true })
-  }, [map, lat, lon])
+    const target = latest.current
+    if (id && target) map.setView(target, Math.max(map.getZoom(), 14), { animate: true })
+  }, [map, id])
   return null
 }
 
@@ -36,8 +38,8 @@ export function MiniMap({ vehicles, routes, selectedId, onSelect }: Props) {
         const stale = vehicle.connection_state === 'stale'
         return <Marker key={vehicle.id} position={[vehicle.location!.latitude, vehicle.location!.longitude] as Point} icon={vehicleIcon(route?.color || '#3366ed')} opacity={stale ? 0.55 : 1} zIndexOffset={vehicle.id === selectedId ? 1000 : 0} eventHandlers={{ click: () => onSelect(vehicle.id) }} />
       })}
-      <MapViewport points={allPoints} userPosition={null} zoomIn={0} zoomOut={0} />
-      <FocusVehicle position={focus} />
+      <MapViewport points={selectedId ? [] : allPoints} userPosition={null} zoomIn={0} zoomOut={0} />
+      <FocusVehicle id={selectedId} position={focus} />
     </MapContainer>
   </div>
 }
