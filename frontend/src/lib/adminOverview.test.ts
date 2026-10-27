@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+import { buildAlerts, routeSummary, visitTrend } from './adminOverview'
+import type { RouteData, Vehicle } from '../types'
+
+const NOW = Date.parse('2026-10-27T10:00:00Z')
+const iso = (secondsAgo: number) => new Date(NOW - secondsAgo * 1000).toISOString()
+const veh = (over: Partial<Vehicle> & { id: string }): Vehicle =>
+  ({ route_id: 'r1', direction: 'outbound', status: 'running', connection_state: 'online', last_updated: iso(5), ...over })
+
+describe('buildAlerts', () => {
+  it('is empty when all is well', () => {
+    expect(buildAlerts({ vehicles: [veh({ id: 'a' })], pendingCount: 0, newReportCount: 0, now: NOW })).toEqual([])
+  })
+  it('ignores offline vehicles even if stale', () => {
+    expect(buildAlerts({ vehicles: [veh({ id: 'a', status: 'offline', connection_state: 'stale' })], pendingCount: 0, newReportCount: 0, now: NOW })).toEqual([])
+  })
+  it('ignores running vehicles that are not stale', () => {
+    expect(buildAlerts({ vehicles: [veh({ id: 'a', connection_state: 'online' })], pendingCount: 0, newReportCount: 0, now: NOW })).toEqual([])
+  })
+  it('describes a stale vehicle in seconds', () => {
+    const [a] = buildAlerts({ vehicles: [veh({ id: 'M-01', route_id: 'r9', connection_state: 'stale', last_updated: iso(45) })], pendingCount: 0, newReportCount: 0, now: NOW })
+    expect(a.severity).toBe('high')
+    expect(a.title).toBe('รถ M-01 ไม่ส่งพิกัดมา 45 วินาที')
+    expect(a.detail).toBe('สาย r9')
+    expect(a.action).toEqual({ label: 'ดูบนแผนที่', page: 'home', vehicleId: 'M-01' })
+  })
+  it('describes a stale vehicle in minutes (floored)', () => {
+    const [a] = buildAlerts({ vehicles: [veh({ id: 'M-01', connection_state: 'stale', last_updated: iso(60) })], pendingCount: 0, newReportCount: 0, now: NOW })
+    expect(a.title).toBe('รถ M-01 ไม่ส่งพิกัดมา 1 นาที')
+    const [b] = buildAlerts({ vehicles: [veh({ id: 'M-01', connection_state: 'stale', last_updated: iso(179) })], pendingCount: 0, newReportCount: 0, now: NOW })
+    expect(b.title).toBe('รถ M-01 ไม่ส่งพิกัดมา 2 นาที')
+  })
+  it('orders high, then pending, then reports', () => {
+    const alerts = buildAlerts({ vehicles: [veh({ id: 'a', connection_state: 'stale' })], pendingCount: 2, newReportCount: 3, now: NOW })
+    expect(alerts.map(a => a.id)).toEqual(['stale-a', 'pending', 'reports'])
+    expect(alerts[1]).toEqual({ id: 'pending', severity: 'medium', title: 'คนขับรออนุมัติ 2 คน', detail: 'ตรวจสอบและอนุมัติที่หน้าคนขับ', action: { label: 'ตรวจสอบ', page: 'drivers' } })
+    expect(alerts[2].title).toBe('เรื่องที่ผู้ใช้แจ้งใหม่ 3 เรื่อง')
+    expect(alerts[2].action).toEqual({ label: 'เริ่มตรวจ', page: 'reports' })
+    expect(alerts[2].severity).toBe('medium')
+  })
+})
+
+describe('visitTrend', () => {
+  const days = (values: number[]) => values.map((visitors, i) => ({ day: `d${i}`, visitors, visits: visitors }))
+  it('compares the last 7 with the previous 7', () => {
+    expect(visitTrend(days([...Array(7).fill(10), ...Array(7).fill(15)]))).toEqual({ last7: 105, previous7: 70, percent: 50 })
+  })
+  it('works with fewer than 14 days', () => {
+    expect(visitTrend(days([1, 2, 3]))).toEqual({ last7: 6, previous7: 0, percent: null })
+    expect(visitTrend(days([5, 1, 1, 1, 1, 1, 1, 1, 1]))).toEqual({ last7: 7, previous7: 6, percent: 17 })
+  })
+  it('is null percent when previous7 is 0', () => {
+    expect(visitTrend([])).toEqual({ last7: 0, previous7: 0, percent: null })
+  })
+})
+
+describe('routeSummary', () => {
+  const routes: RouteData[] = [
+    { id: 'r1', name: 'สาย 1', label: '1', color: '#f00' },
+    { id: 'r2', name: 'สาย 2', label: '2', color: '#0f0' },
+  ]
+  it('counts total, running and stale per route', () => {
+    const vehicles = [
+      veh({ id: 'a' }),
+      veh({ id: 'b', connection_state: 'stale' }),
+      veh({ id: 'c', status: 'offline' }),
+      veh({ id: 'd', route_id: 'r2' }),
+      veh({ id: 'e', route_id: 'other' }),
+    ]
+    expect(routeSummary(routes, vehicles)).toEqual([
+      { routeId: 'r1', name: 'สาย 1', color: '#f00', total: 3, running: 2, stale: 1, ok: false },
+      { routeId: 'r2', name: 'สาย 2', color: '#0f0', total: 1, running: 1, stale: 0, ok: true },
+    ])
+  })
+  it('does not count an offline stale vehicle as a problem', () => {
+    expect(routeSummary(routes, [veh({ id: 'a', status: 'offline', connection_state: 'stale' })])[0])
+      .toMatchObject({ total: 1, running: 0, stale: 0, ok: true })
+  })
+})
