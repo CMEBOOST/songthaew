@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DriverVehicleError, fetchSelfVehicle, isVehicleDisabledResponse, nextDisabledPollDelay } from './driverVehicle'
+import { DriverVehicleError, fetchSelfVehicle, isVehicleDisabledResponse, nextDisabledPollDelay, nextDriverAction } from './driverVehicle'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -58,5 +58,20 @@ describe('nextDisabledPollDelay', () => {
     expect(nextDisabledPollDelay(false, true)).toBeNull()
     expect(nextDisabledPollDelay(true, true)).toBeNull()
     expect(nextDisabledPollDelay(true, false)).toBe(30000)
+  })
+})
+
+describe('nextDriverAction', () => {
+  it('keeps going when the server accepted the call', () => {
+    expect(nextDriverAction('ok')).toBe('continue')
+  })
+  it('stops and shows the disabled notice when the vehicle is disabled', () => {
+    expect(nextDriverAction('vehicle_disabled')).toBe('show_disabled')
+  })
+  it('ends the session on 401', () => {
+    expect(nextDriverAction('unauthorized')).toBe('end_session')
+  })
+  it('leaves the screen as it is on other failures', () => {
+    expect(nextDriverAction('error')).toBe('keep')
   })
 })

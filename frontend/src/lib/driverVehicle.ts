@@ -50,3 +50,14 @@ export function isVehicleDisabledResponse(status: number, body: unknown): boolea
 export function nextDisabledPollDelay(disabled: boolean, hidden: boolean): number | null {
   return disabled && !hidden ? DISABLED_POLL_MS : null
 }
+
+export type DriverOutcome = 'ok' | 'vehicle_disabled' | 'unauthorized' | 'error'
+export type DriverAction = 'continue' | 'show_disabled' | 'end_session' | 'keep'
+
+// What the driver page does for the result of a server call (location, status or self check).
+export function nextDriverAction(outcome: DriverOutcome): DriverAction {
+  if (outcome === 'ok') return 'continue'
+  if (outcome === 'vehicle_disabled') return 'show_disabled'
+  if (outcome === 'unauthorized') return 'end_session'
+  return 'keep'
+}
