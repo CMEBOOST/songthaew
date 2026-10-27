@@ -39,6 +39,11 @@ def clear_account_cache() -> None:
     _account_cache.clear()
 
 
+def invalidate_account(account_id: str) -> None:
+    """Forget the cached state of one account so its next request re-reads the database."""
+    _account_cache.pop(str(account_id), None)
+
+
 def _check_account(claims: dict) -> None:
     if _account_lookup is None:
         return

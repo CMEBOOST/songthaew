@@ -85,6 +85,8 @@ def test_register_username_differs_only_by_case_conflicts(sb, supabase_storage):
 def test_underscore_in_username_is_not_a_wildcard(sb, supabase_storage):
     assert register(sb, "a_b", "Z-01").status_code == 200
     assert register(sb, "axb", "Z-02").status_code == 200
+    for row in supabase_storage.client.tables["accounts"]:
+        row["status"] = "active"  # approved
     assert login(sb, "a_b", "1234").status_code == 200
     assert supabase_storage.find_driver("axb")["username"] == "axb"
     assert supabase_storage.find_driver("a%") is None
@@ -163,7 +165,8 @@ def seed_driver(storage, status="active", pin="1234"):
 
 def test_inactive_account_cannot_log_in(sb, supabase_storage):
     seed_driver(supabase_storage, status="inactive")
-    assert login(sb, "driver", "1234").status_code == 401
+    assert login(sb, "driver", "1234").status_code == 403
+    assert login(sb, "driver", "9999").status_code == 401
 
 
 def test_inactive_json_account_cannot_log_in(client):
@@ -172,7 +175,8 @@ def test_inactive_json_account_cannot_log_in(client):
         if item["username"] == "driver":
             item["status"] = "inactive"
     main.storage._write_json(data)
-    assert login(client, "driver", "1234").status_code == 401
+    assert login(client, "driver", "1234").status_code == 403
+    assert login(client, "driver", "9999").status_code == 401
     assert login(client, "admin", "9999").status_code == 200
 
 
@@ -347,9 +351,9 @@ def test_set_account_pin_hash_with_role_skips_other_roles(supabase_storage):
     assert supabase_storage.client.tables["accounts"][0]["pin_hash"] == "old"
 
 
-def test_inactive_logins_are_recorded_as_failures(sb, supabase_storage):
+def test_inactive_wrong_pin_logins_are_recorded_as_failures(sb, supabase_storage):
     seed_driver(supabase_storage, status="inactive")
-    statuses = [login(sb, "driver", "1234").status_code for _ in range(6)]
+    statuses = [login(sb, "driver", "9999").status_code for _ in range(6)]
     assert statuses == [401] * 5 + [429]
 
 

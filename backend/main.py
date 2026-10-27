@@ -18,7 +18,7 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 import bcrypt  # noqa: E402
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import Response  # noqa: E402
+from fastapi.responses import JSONResponse, Response  # noqa: E402
 from fastapi.concurrency import run_in_threadpool  # noqa: E402
 
 from backend.auth import (  # noqa: E402
@@ -384,14 +384,15 @@ def register_driver(registration: DriverRegistration, request: Request) -> dict[
         "pin_hash": bcrypt.hashpw(registration.pin.encode(), bcrypt.gensalt()).decode(),
         # Supabase links by the stored vehicle id, so use its exact spelling; JSON keeps what was typed.
         "vehicle_id": vehicle["id"] if storage.using_supabase else registration.vehicle_id,
-        "status": "active",
+        "status": "pending",
+        "created_vehicle": new_vehicle is not None,
     }
     try:
         created = storage.create_driver_account(driver, new_vehicle)
     except StorageConflict as conflict:
         message = "ชื่อผู้ใช้นี้ถูกใช้แล้ว" if str(conflict) == "username" else "รถคันนี้มีคนขับลงทะเบียนแล้ว"
         raise HTTPException(status_code=409, detail=message) from conflict
-    return {"driver_id": str(created["id"]), "vehicle_id": vehicle["id"], "route_id": route["id"]}
+    return {"driver_id": str(created["id"]), "vehicle_id": vehicle["id"], "route_id": route["id"], "status": "pending"}
 
 
 @app.post("/api/auth/driver")
@@ -401,7 +402,7 @@ def driver_login(credentials: DriverLogin, request: Request) -> dict[str, Any]:
     reject_if_limited(max(login_failures_by_ip.retry_after(ip), login_failures_by_user.retry_after(username)))
     driver = storage.find_driver(credentials.username)
     valid_pin = False
-    if driver is not None and driver.get("status") != "inactive":
+    if driver is not None:
         if driver.get("pin_hash"):
             valid_pin = bcrypt.checkpw(credentials.pin.encode(), driver["pin_hash"].encode())
         else:
@@ -411,6 +412,14 @@ def driver_login(credentials: DriverLogin, request: Request) -> dict[str, Any]:
         login_failures_by_user.record(username)
         raise HTTPException(status_code=401, detail="Invalid driver credentials")
     login_failures_by_user.reset(username)
+    # The PIN is checked first, so only someone who knows it learns that the account is waiting or suspended.
+    status = driver.get("status") or "active"
+    if status == "pending":
+        return JSONResponse(status_code=403, content={"detail": "บัญชีรอการอนุมัติจากผู้ดูแล", "code": "account_pending"})
+    if status != "active":
+        note = driver.get("status_note")
+        detail = f"บัญชีถูกระงับ: {note}" if note else "บัญชีถูกระงับ"
+        return JSONResponse(status_code=403, content={"detail": detail, "code": "account_suspended"})
     storage.touch_login(credentials.username)
     role = driver.get("role", "driver")
     vehicle_id = driver.get("vehicle_id")

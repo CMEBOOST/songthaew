@@ -214,7 +214,7 @@ class Storage:
         pattern = exact_ilike(username)
         if pattern is None:
             return None
-        result = self.client.table("accounts").select("id,username,pin_hash,role,status").ilike("username", pattern).limit(1).execute()
+        result = self.client.table("accounts").select("id,username,pin_hash,role,status,status_note").ilike("username", pattern).limit(1).execute()
         if not result.data:
             return None
         account = result.data[0]
@@ -225,6 +225,7 @@ class Storage:
             "pin_hash": account["pin_hash"],
             "role": account.get("role") or "driver",
             "status": account.get("status") or "active",
+            "status_note": account.get("status_note"),
             "vehicle_id": vehicle.data[0]["id"] if vehicle.data else None,
         }
 
