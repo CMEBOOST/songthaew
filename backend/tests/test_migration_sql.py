@@ -65,3 +65,16 @@ def test_visitors_migration_text():
         assert fragment in sql, fragment
     for forbidden in ("create policy", "drop table", "delete from"):
         assert forbidden not in sql, forbidden
+
+
+def test_admin_panel_migration_text():
+    sql = (Path(__file__).resolve().parent.parent / "migrations" / "004_admin_panel.sql").read_text(encoding="utf-8").lower()
+    for fragment in (
+        "drop constraint if exists accounts_status_check", "check (status in ('pending', 'active', 'inactive'))",
+        "add column if not exists status_note text", "add column if not exists status_changed_at timestamptz",
+        "add column if not exists created_vehicle boolean not null default false",
+        "create table if not exists admin_log", "create index if not exists admin_log_at_idx on admin_log (at desc)",
+        "alter table admin_log enable row level security", "revoke all on admin_log from anon, authenticated",
+    ):
+        assert fragment in sql, fragment
+    assert "create policy" not in sql
