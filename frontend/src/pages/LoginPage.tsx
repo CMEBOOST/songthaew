@@ -70,13 +70,54 @@ export default function LoginPage() {
     }
   }
 
-  if (waiting) return <SimplePage title="เข้าสู่ระบบ" subtitle="สำหรับคนขับและผู้ดูแลระบบ"><WaitingApproval username={waiting.username} vehicleLabel={waiting.vehicleLabel} routeLabel={waiting.routeLabel} pin={waiting.pin} onApproved={completeLogin} onLeave={leaveWaiting} onBack={() => leaveWaiting('')} /></SimplePage>
+  if (waiting) {
+    return (
+      <SimplePage title="เข้าสู่ระบบ" subtitle="สำหรับคนขับและผู้ดูแลระบบ">
+        <WaitingApproval
+          username={waiting.username}
+          vehicleLabel={waiting.vehicleLabel}
+          routeLabel={waiting.routeLabel}
+          pin={waiting.pin}
+          onApproved={completeLogin}
+          onLeave={leaveWaiting}
+          onBack={() => leaveWaiting('')}
+        />
+      </SimplePage>
+    )
+  }
 
-  return <SimplePage title="เข้าสู่ระบบ" subtitle="สำหรับคนขับและผู้ดูแลระบบ"><section className="driver-panel panel">
-    <div className="tabs"><button className={mode === 'login' ? 'tab active' : 'tab'} onClick={() => setMode('login')}>เข้าสู่ระบบ</button><button className={mode === 'register' ? 'tab active' : 'tab'} onClick={() => setMode('register')}>ลงทะเบียนครั้งแรก</button></div>
-    <h2>{mode === 'login' ? 'เข้าสู่ระบบ' : 'ลงทะเบียนคนขับ'}</h2>
-    <input placeholder="Username" value={username} onChange={event => setUsername(event.target.value)} />
-    {mode === 'login' ? <input placeholder="PIN 4-6 หลัก" type="password" value={pin} onChange={event => setPin(event.target.value)} /> : <><input placeholder="ตั้ง PIN 4-6 หลัก" type="password" value={registerPin} onChange={event => setRegisterPin(event.target.value)} /><input placeholder="ยืนยัน PIN อีกครั้ง" type="password" value={confirmPin} onChange={event => setConfirmPin(event.target.value)} /><input placeholder="เลขรถ/ทะเบียนรถที่ขับประจำ" value={vehicleId} onChange={event => setVehicleId(event.target.value)} /><select value={routeId} onChange={event => setRouteId(event.target.value)}>{routes.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}</select></>}
-    <button className="primary-action" onClick={mode === 'login' ? submitLogin : submitRegister}>{mode === 'login' ? 'เข้าสู่ระบบ' : 'ลงทะเบียน'}</button><p className={error ? 'error' : 'muted'}>{error || message}</p>
-  </section></SimplePage>
+  return (
+    <SimplePage title="เข้าสู่ระบบ" subtitle="สำหรับคนขับและผู้ดูแลระบบ">
+      <section className="driver-panel panel">
+        <div className="tabs">
+          <button className={mode === 'login' ? 'tab active' : 'tab'} onClick={() => setMode('login')}>
+            เข้าสู่ระบบ
+          </button>
+          <button className={mode === 'register' ? 'tab active' : 'tab'} onClick={() => setMode('register')}>
+            ลงทะเบียนครั้งแรก
+          </button>
+        </div>
+        <h2>{mode === 'login' ? 'เข้าสู่ระบบ' : 'ลงทะเบียนคนขับ'}</h2>
+        <input placeholder="Username" value={username} onChange={event => setUsername(event.target.value)} />
+        {mode === 'login' ? (
+          <input placeholder="PIN 4-6 หลัก" type="password" value={pin} onChange={event => setPin(event.target.value)} />
+        ) : (
+          <>
+            <input placeholder="ตั้ง PIN 4-6 หลัก" type="password" value={registerPin} onChange={event => setRegisterPin(event.target.value)} />
+            <input placeholder="ยืนยัน PIN อีกครั้ง" type="password" value={confirmPin} onChange={event => setConfirmPin(event.target.value)} />
+            <input placeholder="เลขรถ/ทะเบียนรถที่ขับประจำ" value={vehicleId} onChange={event => setVehicleId(event.target.value)} />
+            <select value={routeId} onChange={event => setRouteId(event.target.value)}>
+              {routes.map(route => (
+                <option key={route.id} value={route.id}>{route.name}</option>
+              ))}
+            </select>
+          </>
+        )}
+        <button className="primary-action" onClick={mode === 'login' ? submitLogin : submitRegister}>
+          {mode === 'login' ? 'เข้าสู่ระบบ' : 'ลงทะเบียน'}
+        </button>
+        <p className={error ? 'error' : 'muted'}>{error || message}</p>
+      </section>
+    </SimplePage>
+  )
 }

@@ -280,7 +280,60 @@ export default function DriverPage() {
 
   if (!session) return <Navigate to="/login" replace />
   if (!assignedVehicle) return null
-  return <SimplePage title="ศูนย์ควบคุมคนขับ" subtitle="ส่งตำแหน่งรถให้ผู้โดยสารแบบเรียลไทม์" onLogout={() => { if (!vehicleDisabled) void stopTrip(); logout() }}><section className="driver-panel panel">
-    <div className="driver-heading"><div><p className="eyebrow">รถประจำตัว</p><h2>{assignedVehicle}</h2></div><span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>{isRunning ? 'กำลังเชื่อมต่อ GPS' : vehicleDisabled ? 'ปิดใช้งาน' : 'ยังไม่เริ่มงาน'}</span></div><p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p>{vehicleDisabled ? <div className="dv-disabled" role="alert">รถคันนี้ถูกปิดใช้ ติดต่อผู้ดูแล</div> : <div className={`gps-status ${isRunning ? 'gps-active' : ''}`}><b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b><span>{message}</span></div>}{isRunning && <p className="muted">{screenKeptOn ? 'กันหน้าจอดับอยู่ระหว่างเดินรถ' : 'กันหน้าจอดับไม่ได้ กรุณาเปิดหน้านี้ค้างไว้และอย่าล็อกจอ'}</p>}{vehicleDisabled ? null : isRunning ? <button className="danger primary-action" onClick={stopTrip}>หยุดเดินรถ</button> : <button className="primary-action" onClick={() => void startTrip()}>เริ่มวิ่งวันนี้และแชร์ GPS</button>}<button className="secondary full-action" onClick={() => { if (!vehicleDisabled) void stopTrip(); logout() }}>ออกจากระบบ</button>{showLog && <details className="driver-log"><summary>บันทึกการทำงาน (ถ่ายภาพหน้านี้ส่งให้ผู้พัฒนาเมื่อมีปัญหา)</summary><ul>{logLines.length === 0 ? <li>ยังไม่มีบันทึก</li> : logLines.map((line, index) => <li key={index}>{line}</li>)}</ul><button className="secondary" onClick={() => { clearDriverLog(); setLogLines([]) }}>ล้างบันทึก</button></details>}<p className="error">{error || (sendFailed ? 'ส่งตำแหน่ง GPS ไม่สำเร็จ ระบบจะลองส่งใหม่อัตโนมัติ' : '')}</p>
-  </section></SimplePage>
+
+  return (
+    <SimplePage
+      title="ศูนย์ควบคุมคนขับ"
+      subtitle="ส่งตำแหน่งรถให้ผู้โดยสารแบบเรียลไทม์"
+      onLogout={() => { if (!vehicleDisabled) void stopTrip(); logout() }}
+    >
+      <section className="driver-panel panel">
+        <div className="driver-heading">
+          <div>
+            <p className="eyebrow">รถประจำตัว</p>
+            <h2>{assignedVehicle}</h2>
+          </div>
+          <span className={`status-badge ${isRunning ? 'status-running' : 'status-idle'}`}>
+            {isRunning ? 'กำลังเชื่อมต่อ GPS' : vehicleDisabled ? 'ปิดใช้งาน' : 'ยังไม่เริ่มงาน'}
+          </span>
+        </div>
+        <p className="muted">{assignedRoute?.name} • {assignedRoute?.label}</p>
+        {vehicleDisabled ? (
+          <div className="dv-disabled" role="alert">รถคันนี้ถูกปิดใช้ ติดต่อผู้ดูแล</div>
+        ) : (
+          <div className={`gps-status ${isRunning ? 'gps-active' : ''}`}>
+            <b>{isRunning ? 'กำลังรอ/ส่ง GPS' : 'ยังไม่เริ่มงาน'}</b>
+            <span>{message}</span>
+          </div>
+        )}
+        {isRunning && (
+          <p className="muted">
+            {screenKeptOn ? 'กันหน้าจอดับอยู่ระหว่างเดินรถ' : 'กันหน้าจอดับไม่ได้ กรุณาเปิดหน้านี้ค้างไว้และอย่าล็อกจอ'}
+          </p>
+        )}
+        {vehicleDisabled ? null : isRunning ? (
+          <button className="danger primary-action" onClick={stopTrip}>
+            หยุดเดินรถ
+          </button>
+        ) : (
+          <button className="primary-action" onClick={() => void startTrip()}>
+            เริ่มวิ่งวันนี้และแชร์ GPS
+          </button>
+        )}
+        <button className="secondary full-action" onClick={() => { if (!vehicleDisabled) void stopTrip(); logout() }}>
+          ออกจากระบบ
+        </button>
+        {showLog && (
+          <details className="driver-log">
+            <summary>บันทึกการทำงาน (ถ่ายภาพหน้านี้ส่งให้ผู้พัฒนาเมื่อมีปัญหา)</summary>
+            <ul>
+              {logLines.length === 0 ? <li>ยังไม่มีบันทึก</li> : logLines.map((line, index) => <li key={index}>{line}</li>)}
+            </ul>
+            <button className="secondary" onClick={() => { clearDriverLog(); setLogLines([]) }}>ล้างบันทึก</button>
+          </details>
+        )}
+        <p className="error">{error || (sendFailed ? 'ส่งตำแหน่ง GPS ไม่สำเร็จ ระบบจะลองส่งใหม่อัตโนมัติ' : '')}</p>
+      </section>
+    </SimplePage>
+  )
 }

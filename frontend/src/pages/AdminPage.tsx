@@ -78,14 +78,63 @@ export default function AdminPage() {
     }
   }, [handleError])
 
-  const live = <section className="ad-card"><div className="panel-heading"><div><p className="eyebrow">LIVE MONITOR</p><h2 className="ad-title">สถานะรถ</h2></div><span className={`status-badge ${error ? 'status-error' : 'status-running'}`}>{error ? 'ขัดข้อง' : 'เชื่อมต่อแล้ว'}</span></div>{error && <p className="error">{error}</p>}<div className="vehicle-list">{vehicles.map(vehicle => { const state = vehicle.connection_state || 'demo'; const label = state === 'online' ? 'ออนไลน์' : state === 'stale' ? 'สัญญาณล่าสุด' : state === 'stopped' ? 'หยุดเดินรถ' : vehicle.status === 'offline' ? 'ออฟไลน์' : 'จำลอง'; return <div className="vehicle-row" key={vehicle.id}><div><b>{vehicle.id}</b><small>{routes.find(route => route.id === vehicle.route_id)?.name || 'ไม่ทราบสาย'}</small></div><span className={`status-badge status-${state}`}>{label}</span><span className="direction-label">{vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'}</span></div> })}</div></section>
+  const live = (
+    <section className="ad-card ad-live-card">
+      <div className="panel-heading ad-live-head">
+        <div>
+          <p className="eyebrow">LIVE MONITOR</p>
+          <h2 className="ad-title">สถานะรถ</h2>
+        </div>
+        <span className={`status-badge ${error ? 'status-error' : 'status-running'}`}>
+          <span className="ad-status-dot" aria-hidden="true" />
+          {error ? 'ขัดข้อง' : 'เชื่อมต่อแล้ว'}
+        </span>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="ad-live-list">
+        {vehicles.map(vehicle => {
+          const route = routes.find(r => r.id === vehicle.route_id)
+          const state = vehicle.connection_state || 'demo'
+          const label = state === 'online' ? 'ออนไลน์' : state === 'stale' ? 'สัญญาณล่าสุด' : state === 'stopped' ? 'หยุดเดินรถ' : vehicle.status === 'offline' ? 'ออฟไลน์' : 'จำลอง'
+          return (
+            <div className="ad-live-row" key={vehicle.id}>
+              <div className="ad-live-info">
+                <div className="ad-live-title-row">
+                  <span className="ad-live-route-dot" style={{ background: route?.color || '#94a3b8' }} aria-hidden="true" />
+                  <b className="ad-live-id">{vehicle.id}</b>
+                </div>
+                <small className="ad-live-route">{route?.name || 'ไม่ทราบสาย'}</small>
+              </div>
+              <div className="ad-live-meta">
+                <span className={`ad-live-dir ${vehicle.direction === 'outbound' ? 'outbound' : 'inbound'}`}>
+                  {vehicle.direction === 'outbound' ? 'ขาไป' : 'ขากลับ'}
+                </span>
+                <span className={`status-badge status-${state} ad-live-status`}>
+                  <span className="ad-status-dot" aria-hidden="true" />
+                  {label}
+                </span>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
 
-  return <AdminShell page={page} onNavigate={setPage} badges={{ drivers: pendingCount, reports: newCount }} onLogout={() => logout()}>
-    {page === 'home' && <OverviewPanel token={loadSession()?.token ?? ''} vehicles={vehicles} routes={routes} drivers={drivers} pendingCount={pendingCount} newReportCount={newCount} onNavigate={next => setPage(next)} onUnauthorized={() => logout(EXPIRED)} />}
-    {page === 'live' && live}
-    {page === 'drivers' && <DriversPanel token={loadSession()?.token ?? ''} vehicles={vehicles} onUnauthorized={() => logout(EXPIRED)} onChanged={refreshDrivers} />}
-    {page === 'vehicles' && <VehiclesPanel token={loadSession()?.token ?? ''} routes={routes} onUnauthorized={() => logout(EXPIRED)} onChanged={() => undefined} />}
-    {page === 'routes' && <RoutesList routes={routes} vehicles={vehicles} />}
-    {page === 'reports' && <section className="ad-card"><h2 className="ad-title">เรื่องที่ผู้ใช้แจ้ง</h2>{reportError && <p className="error">{reportError}</p>}<ReportsPanel reports={reports} routes={routes} onClose={handleClose} /></section>}
-  </AdminShell>
+  return (
+    <AdminShell page={page} onNavigate={setPage} badges={{ drivers: pendingCount, reports: newCount }} onLogout={() => logout()}>
+      {page === 'home' && <OverviewPanel token={loadSession()?.token ?? ''} vehicles={vehicles} routes={routes} drivers={drivers} pendingCount={pendingCount} newReportCount={newCount} onNavigate={next => setPage(next)} onUnauthorized={() => logout(EXPIRED)} />}
+      {page === 'live' && live}
+      {page === 'drivers' && <DriversPanel token={loadSession()?.token ?? ''} vehicles={vehicles} onUnauthorized={() => logout(EXPIRED)} onChanged={refreshDrivers} />}
+      {page === 'vehicles' && <VehiclesPanel token={loadSession()?.token ?? ''} routes={routes} onUnauthorized={() => logout(EXPIRED)} onChanged={() => undefined} />}
+      {page === 'routes' && <RoutesList routes={routes} vehicles={vehicles} />}
+      {page === 'reports' && (
+        <section className="ad-card">
+          <h2 className="ad-title">เรื่องที่ผู้ใช้แจ้ง</h2>
+          {reportError && <p className="error">{reportError}</p>}
+          <ReportsPanel reports={reports} routes={routes} onClose={handleClose} />
+        </section>
+      )}
+    </AdminShell>
+  )
 }

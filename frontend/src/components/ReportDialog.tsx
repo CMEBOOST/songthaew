@@ -90,30 +90,56 @@ function ReportForm({ onClose, routeId }: { onClose: () => void; routeId: string
     }
   }
 
-  return <div className="report-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) requestClose() }}>
-    <div className="report-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-      {done ? <div className="report-thanks">
-        <h2 id={titleId}>แจ้งปัญหาการใช้งาน</h2>
-        <p>ขอบคุณที่ช่วยเราพัฒนา เราจะรีบแก้ปัญหาที่ท่านส่งมาให้เร็วที่สุด</p>
-        <button ref={closeRef} type="button" className="primary-action" onClick={onClose}>ปิด</button>
-      </div> : <form onSubmit={submit}>
-        <p className="eyebrow">REPORT A PROBLEM</p>
-        <h2 id={titleId}>แจ้งปัญหาการใช้งาน</h2>
-        <label className="report-field"><span>รายละเอียดปัญหา <b aria-hidden="true">*</b></span>
-          <textarea ref={textareaRef} value={message} onChange={event => setMessage(event.target.value)} maxLength={MAX_MESSAGE} rows={5} required readOnly={sending} placeholder="เล่าปัญหาที่พบให้เราฟัง..." />
-          <small className="report-counter">{message.length}/{MAX_MESSAGE}</small>
-        </label>
-        <label className="report-field"><span>รูปภาพ / ภาพหน้าจอ (ไม่บังคับ)</span>
-          <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={pickFiles} disabled={sending} />
-        </label>
-        {notice && <p className="error report-notice" role="alert">{notice}</p>}
-        {images.length > 0 && <ul className="report-thumbs">{images.map(item => <li key={item.url}><img src={item.url} alt={item.file.name} /><button type="button" className="report-thumb-remove" aria-label={`ลบรูป ${item.file.name}`} onClick={() => removeImage(item.url)} disabled={sending}>×</button></li>)}</ul>}
-        {error && <p className="error report-notice" role="alert">{error}</p>}
-        <div className="report-actions">
-          <button type="button" className="secondary" onClick={requestClose} disabled={sending}>ยกเลิก</button>
-          <button type="submit" disabled={sending || !message.trim()}>{sending ? 'กำลังส่ง...' : 'ส่งเรื่อง'}</button>
-        </div>
-      </form>}
+  return (
+    <div className="report-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) requestClose() }}>
+      <div className="report-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        {done ? (
+          <div className="report-thanks">
+            <h2 id={titleId}>แจ้งปัญหาการใช้งาน</h2>
+            <p>ขอบคุณที่ช่วยเราพัฒนา เราจะรีบแก้ปัญหาที่ท่านส่งมาให้เร็วที่สุด</p>
+            <button ref={closeRef} type="button" className="primary-action" onClick={onClose}>ปิด</button>
+          </div>
+        ) : (
+          <form onSubmit={submit}>
+            <p className="eyebrow">REPORT A PROBLEM</p>
+            <h2 id={titleId}>แจ้งปัญหาการใช้งาน</h2>
+            <label className="report-field">
+              <span>รายละเอียดปัญหา <b aria-hidden="true">*</b></span>
+              <textarea
+                ref={textareaRef}
+                value={message}
+                onChange={event => setMessage(event.target.value)}
+                maxLength={MAX_MESSAGE}
+                rows={5}
+                required
+                readOnly={sending}
+                placeholder="เล่าปัญหาที่พบให้เราฟัง..."
+              />
+              <small className="report-counter">{message.length}/{MAX_MESSAGE}</small>
+            </label>
+            <label className="report-field">
+              <span>รูปภาพ / ภาพหน้าจอ (ไม่บังคับ)</span>
+              <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={pickFiles} disabled={sending} />
+            </label>
+            {notice && <p className="error report-notice" role="alert">{notice}</p>}
+            {images.length > 0 && (
+              <ul className="report-thumbs">
+                {images.map(item => (
+                  <li key={item.url}>
+                    <img src={item.url} alt={item.file.name} />
+                    <button type="button" className="report-thumb-remove" aria-label={`ลบรูป ${item.file.name}`} onClick={() => removeImage(item.url)} disabled={sending}>×</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {error && <p className="error report-notice" role="alert">{error}</p>}
+            <div className="report-actions">
+              <button type="button" className="secondary" onClick={requestClose} disabled={sending}>ยกเลิก</button>
+              <button type="submit" disabled={sending || !message.trim()}>{sending ? 'กำลังส่ง...' : 'ส่งเรื่อง'}</button>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
-  </div>
+  )
 }

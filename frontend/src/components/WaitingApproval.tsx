@@ -69,22 +69,26 @@ export function WaitingApproval({ username, vehicleLabel, routeLabel, pin, onApp
   const hasRoute = routeLabel !== '' && routeLabel !== UNKNOWN
   const request = [hasVehicle ? vehicleLabel : '', hasRoute ? routeLabel : ''].filter(Boolean).join(' · ')
 
-  return <section className="wa-card panel">
-    <div className="wa-icon" aria-hidden="true">⏳</div>
-    <h2 className="wa-title">รอผู้ดูแลอนุมัติ</h2>
-    <p className="wa-text">บัญชีของคุณถูกสร้างแล้ว แต่ยังขับรถไม่ได้จนกว่าผู้ดูแลจะอนุมัติ ปิดหน้านี้ได้ แล้วกลับมาเข้าสู่ระบบอีกครั้งภายหลัง</p>
-    <ol className="wa-steps">
-      <li className="wa-step wa-done"><span className="wa-dot">✓</span>ส่งคำขอสมัครแล้ว</li>
-      <li className="wa-step wa-current" aria-current="step"><span className="wa-dot">2</span>ผู้ดูแลตรวจสอบและอนุมัติ</li>
-      <li className="wa-step"><span className="wa-dot">3</span>เข้าสู่ระบบและเริ่มเดินรถ</li>
-    </ol>
-    <div className="wa-info">
-      <div><span>ชื่อผู้ใช้</span><strong>{username}</strong></div>
-      {request && <div><span>รถที่ขอขับ</span><strong>{request}</strong></div>}
-    </div>
-    <button className="primary-action wa-btn" disabled={checking} onClick={() => void check()}>{checking ? 'กำลังตรวจสอบ…' : 'ตรวจสอบสถานะอีกครั้ง'}</button>
-    <p className="wa-hint" role="status">{checking ? 'กำลังตรวจสอบ…' : hint}</p>
-    <p className="wa-hint">ตรวจอัตโนมัติอีก {seconds} วินาที</p>
-    <button className="wa-btn wa-secondary" onClick={onBack}>กลับไปหน้าเข้าสู่ระบบ</button>
-  </section>
+  return (
+    <section className="wa-card panel">
+      <div className="wa-icon" aria-hidden="true">⏳</div>
+      <h2 className="wa-title">รอผู้ดูแลอนุมัติ</h2>
+      <p className="wa-text">บัญชีของคุณถูกสร้างแล้ว แต่ยังขับรถไม่ได้จนกว่าผู้ดูแลจะอนุมัติ ปิดหน้านี้ได้ แล้วกลับมาเข้าสู่ระบบอีกครั้งภายหลัง</p>
+      <ol className="wa-steps">
+        <li className="wa-step wa-done"><span className="wa-dot">✓</span>ส่งคำขอสมัครแล้ว</li>
+        <li className="wa-step wa-current" aria-current="step"><span className="wa-dot">2</span>ผู้ดูแลตรวจสอบและอนุมัติ</li>
+        <li className="wa-step"><span className="wa-dot">3</span>เข้าสู่ระบบและเริ่มเดินรถ</li>
+      </ol>
+      <div className="wa-info">
+        <div><span>ชื่อผู้ใช้</span><strong>{username}</strong></div>
+        {request && <div><span>รถที่ขอขับ</span><strong>{request}</strong></div>}
+      </div>
+      <button className="primary-action wa-btn" disabled={checking} onClick={() => void check()}>
+        {checking ? 'กำลังตรวจสอบ…' : 'ตรวจสอบสถานะอีกครั้ง'}
+      </button>
+      <p className="wa-hint" role="status">{checking ? 'กำลังตรวจสอบ…' : hint}</p>
+      <p className="wa-hint">ตรวจอัตโนมัติอีก {seconds} วินาที</p>
+      <button className="wa-btn wa-secondary" onClick={onBack}>กลับไปหน้าเข้าสู่ระบบ</button>
+    </section>
+  )
 }
