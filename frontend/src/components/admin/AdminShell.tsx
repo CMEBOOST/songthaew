@@ -29,7 +29,10 @@ export function AdminShell({ page, onNavigate, badges, onLogout, children }: Pro
 
   return <div className="ad-shell">
     <aside className="ad-side">
-      <div className="ad-brand">Songthaew Ubon Live</div>
+      <div className="ad-brand">
+        <img src="/icon.png" alt="" className="ad-brand-icon" />
+        <span>Songthaew Ubon Live</span>
+      </div>
       <nav className="ad-nav" aria-label="เมนูผู้ดูแล">
         {ADMIN_MENU.map(item => {
           const badge = item.badge ? badgeText(badges[item.badge]) : ''

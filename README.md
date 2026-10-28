@@ -94,6 +94,18 @@ npm run dev
 
 URL ของ API อ่านจาก `VITE_API_URL` ตาม [frontend/.env.example](./frontend/.env.example) (ค่าเริ่มต้น `http://127.0.0.1:8001`) เปิด `http://127.0.0.1:5173/` สำหรับหน้าผู้โดยสาร, `/login` สำหรับเข้าสู่ระบบ (ทุก role), `/driver` สำหรับคนขับ และ `/admin` สำหรับผู้ดูแล
 
+## จำลองการวิ่งของรถ (Real GPS Route Simulator)
+
+ทดสอบการรับ-ส่งพิกัด GPS เสมือนมีคนขับรถวิ่งจริงบนถนน โดยจะอ่านพิกัดจาก GeoJSON และยิงคำขอ POST /api/vehicles/{id}/location เข้า Backend:
+
+`powershell
+# รันจำลองพร้อมกันทุกสาย (M-01, 7-01, 3-01)
+.venv\Scripts\python.exe -m backend.simulator --all
+
+# หรือจำลองเฉพาะคันที่ต้องการ
+.venv\Scripts\python.exe -m backend.simulator --vehicle M-01 --speed 35 --interval 2.0
+`
+
 ## เข้าสู่ระบบ
 
 ทุก role ล็อกอินที่ `/login` ด้วย username + PIN แล้วระบบพาไป `/driver` หรือ `/admin` ตาม role
@@ -114,7 +126,7 @@ npm run lint
 npm run build
 ```
 
-ผลล่าสุด (27 ตุลาคม 2026): backend 599 ผ่าน 3 ข้าม, frontend 251 ตัวใน 17 ไฟล์, build ผ่าน, lint มีคำเตือนเดิม 4 ข้อ ไม่มีข้อผิดพลาด
+ผลล่าสุด (27 ตุลาคม 2026): backend 599 ผ่าน 3 ข้าม, frontend 251 ตัวใน 17 ไฟล์, build ผ่าน, lint มีคำเตือนเดิม 3 ข้อ ไม่มีข้อผิดพลาด
 
 ## API หลัก
 

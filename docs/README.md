@@ -9,10 +9,12 @@
 - [ผู้ใช้งานและ User Flow](./03-user-flows.md)
 - [แผนที่ GPS สถานะรถ และ Simulation](./04-map-gps-and-simulation.md)
 - [แนวทาง UX/UI และ Design System](./05-design-system.md)
+- [รูปแบบการออกแบบ UI ใหม่ (Modern Azure)](./new_ui.md)
 - [ประวัติการพัฒนาและบทเรียน](./06-development-history.md)
 - [ข้อจำกัดและ Roadmap](./07-roadmap.md)
 - [คู่มือพัฒนาและทดสอบ](./08-development-guide.md)
 - [Development Log](./09-devlog.md)
+- [แผนพัฒนา Capacitor Driver APK (Dual-Platform)](./10-driver-capacitor-apk-plan.md)
 
 โฟลเดอร์ `superpowers/` เก็บสเปกและแผนงานของแต่ละฟีเจอร์ตามวันที่ทำ (บันทึกประวัติ ไม่ใช่เอกสารสถานะปัจจุบัน)
 

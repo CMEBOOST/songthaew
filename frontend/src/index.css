@@ -1,1 +1,14 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Prompt", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
 html, body, #root { min-height: 100%; width: 100%; }
+
+/* Protect Leaflet map tiles from Tailwind Preflight max-width: 100% rule */
+.leaflet-pane img,
+.leaflet-tile,
+.leaflet-marker-icon {
+  max-width: none !important;
+}

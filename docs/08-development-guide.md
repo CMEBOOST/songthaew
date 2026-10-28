@@ -46,6 +46,20 @@ npm run dev:lan
 
 Vite เปิด HTTPS ด้วยใบรับรองที่เซ็นเองบนทุก interface (ต้องกดยอมรับคำเตือนในมือถือ) และ proxy `/api` กับ `/ws` ไปที่ `http://127.0.0.1:8001` Backend จึงไม่ต้องเปิดให้เครือข่ายเข้าถึง (ไฟล์ `frontend/.env.lan` ตั้ง `VITE_API_URL` เป็นค่าว่างเพื่อให้หน้าเว็บเรียก API ที่ origin เดียวกับหน้า)
 
+### รันตัวจำลอง GPS เส้นทางจริง (Simulator)
+
+ใช้ทดสอบการรับ-ส่งพิกัด GPS เสมือนมีคนขับรถวิ่งจริงบนถนน โดยจะอ่านพิกัดจาก GeoJSON และยิงคำขอ POST /api/vehicles/{id}/location เข้าไปที่ Backend จริง:
+
+`powershell
+# รันจำลองพร้อมกันทุกสาย (M-01, 7-01, 3-01)
+.venv\Scripts\python.exe -m backend.simulator --all
+
+# รันเฉพาะสาย/คันที่ต้องการ
+.venv\Scripts\python.exe -m backend.simulator --vehicle M-01 --speed 35 --interval 2.0
+`
+
+กด Ctrl + C เพื่อหยุดการจำลองและตั้งสถานะรถเป็น offline อัตโนมัติ
+
 ## ทดสอบอัตโนมัติ
 
 จาก root project:
